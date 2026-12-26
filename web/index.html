@@ -11,7 +11,7 @@
 <script>
 const $=s=>document.querySelector(s),w=new Worker(URL.createObjectURL(new Blob([$('#src-worker').textContent],{type:'text/javascript'}))),ctx=$('#lcd').getContext('2d');
 let img=null,maxs=false;
-for(const c of '0123456789:;<=>?@ABCDEFGHIJKLMNOPQRTVWXYZ['){ const b=document.createElement('button'); b.textContent=c; b.dataset.k='K'+c; $('#keys').append(b); }
+for(let i=48;i<92;i++){ const c=String.fromCharCode(i); if(c==='S'||c==='U') continue; const b=document.createElement('button'); b.textContent=c; b.dataset.k='K'+c; $('#keys').append(b); }
 const key=(k,down)=>w.postMessage({t:'key',k,down});
 document.addEventListener('pointerdown',e=>{ const k=e.target.dataset?.k; if(k){ key(k,true); const up=()=>{ key(k,false); removeEventListener('pointerup',up); }; addEventListener('pointerup',up); } });
 $('#lcd').addEventListener('wheel',e=>{ e.preventDefault(); w.postMessage({t:'encoder',steps:e.deltaY<0?20:-20}); },{passive:false});

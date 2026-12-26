@@ -5,7 +5,7 @@
 // No network, no SharedArrayBuffer. The firmware and settings arrive from the page; nothing leaves this worker except to the page.
 const WASM='/*WASM*/';
 // panel key letters (panel -> main command letters, measured). Names are provisional until each letter is tied to a key on the real panel.
-const KEYS={UP:'P',DOWN:'Q',MODE:'F',MIC_DOWN:'T'}; for(const c of '0123456789:;<=>?@ABCDEFGHIJKLMNOPQRTVWXYZ[') KEYS['K'+c]=c;
+const KEYS={UP:'P',DOWN:'Q',MODE:'F',MIC_DOWN:'T'}; for(let i=48;i<92;i++){ const c=String.fromCharCode(i); if(c!=='S'&&c!=='U') KEYS['K'+c]=c; }   // '0'..'[' except S, U (the knobs)
 let E,mem,timer=0,last=0,debt=0,paused=false,max=false,off=false,seq=-1,sp=0,held={},vol=100,model='SAT';
 const send=(m,tr)=>postMessage(m,tr||[]);
 function drain(){ const n=E.e_nout(); if(!n) return; const o=E.e_out(),m=new Uint8Array(E.memory.buffer,o,n),c=[]; for(let i=0;i<n;i+=2) if(m[i]===1) c.push(m[i+1]); if(c.length) send({t:'cat',bytes:Uint8Array.from(c)}); }

@@ -8,7 +8,7 @@ def disp(script):
     o = subprocess.run(['nice', '-n', '5', eng, sys.argv[1]], input='run 1.0\n' + script + 'run 0.6\ndisplay\n', capture_output=True, text=True, timeout=120).stdout
     return dict(l[6:].split(':', 1) for l in o.splitlines() if l.startswith('field '))
 base = disp('')
-cmds = sys.argv[2] if len(sys.argv) > 2 else '0123456789:;<=>?@ABCDEFGHIJKLMNOPQRTVWXYZ['
+cmds = sys.argv[2] if len(sys.argv) > 2 else ''.join(chr(i) for i in range(48, 92) if chr(i) not in 'SU')
 def one(c):
     r = []
     for kind, sc in (('short', f'key {c} 1\nrun 0.1\nkey {c} 0\n'), ('long', f'key {c} 1\nrun 0.1\nkey {c} 3\nrun 0.1\nkey {c} 0\n')):
