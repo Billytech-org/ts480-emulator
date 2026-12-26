@@ -32,6 +32,12 @@ with sync_playwright() as p:
         c = pg.evaluate('CAT'); check('IF SHIFT pot', c == 'IS-1100;', c)
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'sql',v:64}); setTimeout(()=>w.postMessage({t:'cat',bytes:[...'AG0;SQ0;'].map(c=>c.charCodeAt(0))}),400); }"); pg.wait_for_timeout(1500)
         c = pg.evaluate('CAT'); check('AF and SQL pots (CAT AG, SQ)', c == 'AG0128;SQ0064;', c)
+        # squelch (no signal): SQL at max closes it (CAT BY 00, SQC = PE.7 low), SQL at 0 opens it (measured with the mic key lines idle)
+        def by(v):
+            pg.evaluate("v=>{ CAT=''; w.postMessage({t:'sql',v}); setTimeout(()=>w.postMessage({t:'cat',bytes:[...'BY;'].map(c=>c.charCodeAt(0))}),1200); }", v); pg.wait_for_timeout(2600); return pg.evaluate('CAT')
+        b1 = by(255); pg.evaluate("()=>{ AUD.n=0; AUD.ss=0; }"); pg.wait_for_timeout(1500); r1 = pg.evaluate("()=>[AUD.n, Math.sqrt(AUD.ss/Math.max(1,AUD.n))]")
+        b0 = by(0); pg.evaluate("()=>{ AUD.n=0; AUD.ss=0; }"); pg.wait_for_timeout(1500); r0 = pg.evaluate("()=>[AUD.n, Math.sqrt(AUD.ss/Math.max(1,AUD.n))]"); pg.evaluate("()=>w.postMessage({t:'sql',v:64})")
+        check('squelch closes and opens (CAT BY), speaker muted while closed', b1 == 'BY00;' and b0 == 'BY10;' and r1[0] > 1000 and r1[1] == 0, '%s %s, rms closed %.1f (%d samples) open %.1f' % (b1, b0, r1[1], r1[0], r0[1]))
         pg.dispatch_event('#radio [data-k=AT]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=AT]', 'pointerup'); pg.wait_for_timeout(600)
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'AC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1000)
         c = pg.evaluate('CAT'); check('AT key (SAT)', c == 'AC010;', c)

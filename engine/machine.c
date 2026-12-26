@@ -114,6 +114,7 @@ static u16 dsp_io_rd(u16 a){ dio_r[a]++; return c54.mem[a]; }
    Bit 1 set (measured): the DSP takes codec input word 1 (mic), band-limits it (TX filter) and sends it out on word 0; receive input word 0 is muted.
    Wiring (ours, not traced on the schematic): bit 1 = the main CPU's MIC line (PE.1, service-manual pin 33 "CODEC input changeover, H = MIC selected"; measured
    high on transmit in USB/LSB/FM/AM, low on CW transmit and in receive). Other bits read 0 (unknown). dsp_port0 = extra bits forced by the CLI. */
+int sqc_open(void){ return !(IO(0xfe3d)&0x80) || (IO(0xff0d)&0x80); }   /* PE.7 = SQC (service manual pin 51 'squelch signal, H open'); an input (not yet set up) counts as open */
 u16 dsp_port0; int dsp_tx_line(void){ return (IO(0xff0d)&IO(0xfe3d))>>1&1; }
 static u16 dsp_port_rd(u16 pa){ return pa==0?(u16)(dsp_port0|dsp_tx_line()<<1):0xffff; }
 static struct { u16 a,c,d; u8 hi; } hpi[2]; int hpi_boots; u16 dsp_entry; u64 hpi_writes;
@@ -248,7 +249,10 @@ int board_hx;
 void board_model(int hx){ board_hx=hx; set_pin(P9,4,1); set_pin(5,5,hx?1:0); }
 /* P6.7 = transmit request (high = PTT pressed: read at 0x1D3C8; low at rest), P6.6 = transmit permit, low = allowed (0x1D36E, xor menu 0x39). Measured by running
    the firmware: with both low, CAT TX; sets the TX flag H'FFF6BB and IF reports TX; with P6.7 high from power-on the firmware holds a TX request all the time. */
-void board_defaults(void){ memset(pin_in,0xff,16); pin_in[6]&=~(1|0x40|0x80); pin_in[5]=board_hx?0xff:0xdf; for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=512; adc_in[0][6]=0; m_env=0;
+void board_defaults(void){ memset(pin_in,0xff,16); pin_in[6]&=~(1|0x40|0x80); pin_in[5]=board_hx?0xff:0xdf; for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=512; adc_in[0][6]=0;
+  /* AYC (AN5) at switch states 0/1 = MUP/MDN, the mic key lines (thresholds 0xAB/0x200/0x355 at 0x0A70-0x0C22): 1023 = no mic key held. At 512 the firmware saw mic PF4
+     (RX monitor) held, which forced the squelch open (measured) */
+  adc_in[0][5]=adc_in[1][5]=1023; m_env=0;
   /* HX (200 W) runs from two supplies: the firmware (0x13D4-0x153A, V1.07) compares the supply-voltage A/D words H'FFF174 (VDT1, mux 0 ch 0) and H'FFF176 (VDT2, ch 1)
      and refuses transmit (H'FFF673 bit 6) unless ch 1 > 0x258 and the two agree within 0x4E (block above 0x5D; above 0x3E6 = over-voltage). 700 on both = our stand-in
      for two healthy supplies (the volts-per-count scale is not known). Measured: with this the HX keys like the SAT. */

@@ -19,7 +19,8 @@ DSP program applies its own mic gain and transmit filter. The power meter follow
 (adjustment points ours); MTR shows ALC, COMP or SWR as text in transmit (ALC drive ours). All 34 keys
 (MENU, PF included), the MULTI/CH and RIT/XIT knobs, the AF/SQL pots and the IF SHIFT ring are tied to
 their panel codes (provisional; the keys' short and long functions match the manual's PF function list).
-Not yet: squelch gating. Nothing here has been checked against a real radio.
+The squelch closes and opens on Kenwood's own decision (speaker mute ours). Nothing here has been checked
+against a real radio.
 
     make -C engine                      # command-line engine (ts480emu IMAGE [-hx] < script)
     make -C engine wasm                 # browser engine, needs zig 0.13 (pip install ziglang==0.13.0)

@@ -12,9 +12,9 @@ u32 X(e_ms)(void){return (u32)(cpu.cyc/(CLK/1000));}
 extern s16 dsp_rx[2], dsp_out[2]; extern void (*dsp_frame_cb)(void);
 /* transmit (measured): with the MIC line high (DSP port 0 bit 1) the DSP processes codec input word 1 (mic) and its output word 0 is the modulation audio;
    those samples go to e_txout instead of the speaker stream (the radio's speaker is silent while transmitting unless the TX monitor is on). */
-extern int dsp_tx_line(void);
+extern int dsp_tx_line(void); int sqc_open(void);
 static u64 alive_at; static s16 aout[8192], ain[8192], ain_stage[4096], mic[8192], txo[8192]; static int nao, ai_r, ai_w, mi_r, mi_w, ntx;
-static void frame_cb(void){ if(dsp_tx_line()){ if(ntx<8192) txo[ntx++]=dsp_out[0]; } else if(nao<8192) aout[nao++]=dsp_out[0];
+static void frame_cb(void){ if(dsp_tx_line()){ if(ntx<8192) txo[ntx++]=dsp_out[0]; } else if(nao<8192) aout[nao++]=sqc_open()?dsp_out[0]:0;   /* squelch: SQC = PE.7 (measured: H open, L closed, follows the SQL pot and the signal); muting the speaker on it is ours */
   dsp_rx[0]=dsp_rx[1]=0; if(ai_r!=ai_w){ dsp_rx[0]=ain[ai_r]; ai_r=(ai_r+1)&8191; } if(mi_r!=mi_w){ dsp_rx[1]=mic[mi_r]; mi_r=(mi_r+1)&8191; } }
 s16* X(e_txout)(void){return txo;} int X(e_ntxout)(void){int n=ntx;ntx=0;return n;}
 void X(e_mic_push)(int n){ if(n>4096)n=4096; for(int i=0;i<n;i++){ int nx=(mi_w+1)&8191; if(nx==mi_r) break; mic[mi_w]=ain_stage[i]; mi_w=nx; } }   /* mic samples: the page writes them into e_ain() first */
