@@ -4,7 +4,7 @@
 const FACE=(()=>{
 const V=THEME.v, L=LAYOUT, u=x=>Math.round(x*100)/10;   // mm -> units
 // panel key -> engine key name (worker KEYS). Keys without an entry are drawn but not yet tied to a panel letter (FINDINGS: P4).
-const MAP={'ATT/PRE':'ATT_PRE','NB/T':'NB',PROC:'PROC',VOX:'VOX',FINE:'FINE',AGC:'AGC',NR:'NR',BC:'BC','A/B':'AB','A=B':'SPLIT',RIT:'RIT',XIT:'XIT',MODE:'MODE',PWR:'PWR',MIC:'MIC',KEY:'KEY',DNL:'DNL'};
+const MAP={'ATT/PRE':'ATT_PRE','NB/T':'NB',PROC:'PROC',VOX:'VOX',FINE:'FINE',AGC:'AGC',NR:'NR',BC:'BC','A/B':'AB','A=B':'SPLIT',RIT:'RIT',XIT:'XIT',MODE:'MODE',PWR:'PWR',MIC:'MIC',KEY:'KEY',DNL:'DNL',AT:'AT',FIL:'FIL'};
 const W=u(L.outline_mm[0]), H=u(L.outline_mm[1]);
 let post=()=>{}, svg=null, vol=100;
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
@@ -57,7 +57,7 @@ function build(box,p){ post=p;
   h+=knob('main',K.main[0],K.main[1],48,'Main dial: drag round or scroll');
   h+=`<circle cx="${u(K.main[1].x)+90}" cy="${u(K.main[1].y)-80}" r="22" fill="${KEY}" stroke="${TRIMD}" stroke-width="2" opacity=".9"/>`;   // finger dimple
   h+=knob('af',K.afsql[0],K.afsql[1],32,'AF (volume): drag or scroll. Outer ring SQL: not modelled');
-  h+=knob('multi',K.multi[0],K.multi[1],32,'MULTI/CH: drag or scroll. Outer ring IF SHIFT: not modelled');
+  h+=knob('multi',K.multi[0],K.multi[1],32,'MULTI/CH: drag or scroll the centre. Outer ring: IF SHIFT');
   h+=knob('rit',K.rit[0],K.rit[1],28,'RIT/XIT knob: not tied to a panel code yet');
   h+=`<circle id="t480-led" cx="${u(91.9)}" cy="${u(38.2)}" r="11" class="led"/>`;
   box.innerHTML=THEME.attr(`<svg id="radio" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="'Helvetica Neue',Arial,'Liberation Sans',sans-serif" role="application" aria-label="TS-480 control panel"><defs>${defs}</defs>${h}</svg>`);
@@ -67,12 +67,13 @@ function wire(){ const pt=e=>{ const r=svg.getBoundingClientRect(); return [(e.c
     if(n==='POWER') post({t:'power',down:true}); else post({t:'key',k:n,down:true});
     const up=()=>{ k.classList.remove('dn'); if(n==='POWER') post({t:'power',down:false}); else post({t:'key',k:n,down:false}); removeEventListener('pointerup',up); removeEventListener('pointercancel',up); };
     addEventListener('pointerup',up); addEventListener('pointercancel',up); });
-  const turn=(id,steps)=>{ if(id==='main') post({t:'encoder',steps}); else if(id==='multi') post({t:'knob',steps}); else if(id==='af'){ vol=Math.max(0,Math.min(200,vol+steps*4)); post({t:'volume',v:vol}); rot.af=vol*1.35-135; } rot[id]=(rot[id]||0)+(id==='af'?0:steps*(id==='main'?0.72:15)); spin(id); };
+  let ifs=512; const turn=(id,steps,ring)=>{ if(ring&&id==='multi'){ ifs=Math.max(0,Math.min(1023,ifs+steps*16)); post({t:'pot',k:'IFSHIFT',v:ifs}); return; } if(id==='main') post({t:'encoder',steps}); else if(id==='multi') post({t:'knob',steps}); else if(id==='af'){ vol=Math.max(0,Math.min(200,vol+steps*4)); post({t:'volume',v:vol}); rot.af=vol*1.35-135; } rot[id]=(rot[id]||0)+(id==='af'?0:steps*(id==='main'?0.72:15)); spin(id); };
   const rot={af:0}, spin=id=>{ const g=svg.querySelector(`#t480-${id} .rot`), c=L.knobs[id==='af'?'afsql':id][1]; if(g) g.setAttribute('transform',`rotate(${rot[id].toFixed(1)} ${u(c.x)} ${u(c.y)})`); };
   for(const g of svg.querySelectorAll('.knob')){ const id=g.dataset.knob; if(id==='rit') continue; const c=L.knobs[id==='af'?'afsql':id][0], per=id==='main'?0.72:15; let a0=null,acc=0;
-    g.addEventListener('wheel',e=>{ e.preventDefault(); const s=(e.deltaY<0?1:-1)*(e.shiftKey?10:1); turn(id,id==='main'?s*10:s); },{passive:false});
-    g.addEventListener('pointerdown',e=>{ e.preventDefault(); g.setPointerCapture(e.pointerId); const [x,y]=pt(e); a0=Math.atan2(y-u(c.y),x-u(c.x)); acc=0; });
-    g.addEventListener('pointermove',e=>{ if(a0===null) return; const [x,y]=pt(e), a=Math.atan2(y-u(c.y),x-u(c.x)); let d=(a-a0)*180/Math.PI; if(d>180)d-=360; if(d<-180)d+=360; a0=a; acc+=d; const n=Math.trunc(acc/per); if(n){ acc-=n*per; turn(id,n); } });
+    const inner=L.knobs[id==='af'?'afsql':id][1], onRing=e=>{ const [x,y]=pt(e); return Math.hypot(x-u(inner.x),y-u(inner.y))>u(inner.r)+15; }; let ring=false;
+    g.addEventListener('wheel',e=>{ e.preventDefault(); const s=(e.deltaY<0?1:-1)*(e.shiftKey?10:1); turn(id,id==='main'?s*10:s,id!=='main'&&(e.altKey||onRing(e))); },{passive:false});
+    g.addEventListener('pointerdown',e=>{ e.preventDefault(); g.setPointerCapture(e.pointerId); const [x,y]=pt(e); a0=Math.atan2(y-u(c.y),x-u(c.x)); acc=0; ring=id!=='main'&&onRing(e); });
+    g.addEventListener('pointermove',e=>{ if(a0===null) return; const [x,y]=pt(e), a=Math.atan2(y-u(c.y),x-u(c.x)); let d=(a-a0)*180/Math.PI; if(d>180)d-=360; if(d<-180)d+=360; a0=a; acc+=d; const n=Math.trunc(acc/per); if(n){ acc-=n*per; turn(id,n,ring); } });
     g.addEventListener('pointerup',()=>{ a0=null; }); g.addEventListener('pointercancel',()=>{ a0=null; }); }
   post({t:'volume',v:vol}); }
 // display: fields from the main CPU (FINDINGS: '9' mode, ';' frequency, '<' sub field, '?' 'A' 'B' 'C' icon bytes, 'D' VFO, '2'/'4' MULTI function)

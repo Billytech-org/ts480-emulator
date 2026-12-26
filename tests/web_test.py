@@ -26,6 +26,13 @@ with sync_playwright() as p:
         except Exception: check('dial +200', False, fq())
         pg.evaluate("()=>w.postMessage({t:'cat',bytes:[...'ID;PC;'].map(c=>c.charCodeAt(0))})"); pg.wait_for_timeout(1500)
         c = pg.evaluate('CAT'); check('CAT SAT', c == 'ID020;PC100;', c)
+        # IF SHIFT ring (panel pot X) and the AT key (SAT tuner), read back over CAT
+        pg.evaluate("()=>{ CAT=''; w.postMessage({t:'pot',k:'IFSHIFT',v:0}); }"); pg.wait_for_timeout(600)
+        pg.evaluate("()=>w.postMessage({t:'cat',bytes:[...'IS;'].map(c=>c.charCodeAt(0))})"); pg.wait_for_timeout(1000)
+        c = pg.evaluate('CAT'); check('IF SHIFT pot', c == 'IS-1100;', c)
+        pg.dispatch_event('#radio [data-k=AT]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=AT]', 'pointerup'); pg.wait_for_timeout(600)
+        pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'AC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1000)
+        c = pg.evaluate('CAT'); check('AT key (SAT)', c == 'AC010;', c)
         pg.check('[name=m][value=HX]'); pg.wait_for_timeout(500)
         pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[]))==='1400000'", timeout=30000)
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'PC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1500)

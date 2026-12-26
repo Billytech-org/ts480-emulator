@@ -25,6 +25,8 @@ u8 panel_field[128][16]; int panel_seq;
 static u8 pmsg[64]; static int pn;
 static void panel_take(u8 b){ if(b!=13){ if(pn<63)pmsg[pn++]=b; return; } if(pn&&pmsg[0]<128){ int n=pn-1; if(n>15)n=15; memset(panel_field[pmsg[0]],0,16); memcpy(panel_field[pmsg[0]],pmsg+1,n); panel_seq++; } pn=0; }
 static void panel_send(const char*s){ int n=strlen(s); u8 b[40]; if(n>38)n=38; memcpy(b,s,n); b[n]=13; sci_rx(0,b,n+1); }
+/* a potentiometer on the panel: letter + 4 hex digits, 10-bit value (X = IF SHIFT, measured: 0000 -1100 Hz, 0200 centre, 03FF +1100 Hz) */
+void panel_pot(char k,int v){ char s[6]; static const char*h="0123456789ABCDEF"; v&=0x3ff; s[0]=k; for(int i=0;i<4;i++)s[1+i]=h[v>>(12-4*i)&15]; s[5]=0; panel_send(s); }
 void panel_key(char k,char v){ char s[3]={k,v,0}; panel_send(s); }
 void panel_dial(int steps){ char s[8]; static const char*h="0123456789ABCDEF"; u16 v=(u16)steps; s[0]='S'; for(int i=0;i<4;i++)s[1+i]=h[v>>(12-4*i)&15]; s[5]=0; panel_send(s); }
 void panel_knob(int steps){ char s[4]; static const char*h="0123456789ABCDEF"; u8 v=(u8)steps; s[0]='U'; s[1]=h[v>>4]; s[2]=h[v&15]; s[3]=0; panel_send(s); }

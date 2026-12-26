@@ -1,12 +1,13 @@
 // TS-480 engine worker. Page/engine contract (same for every radio of the site):
-// in : {t:'load', image, settings?, model?:'SAT'|'HX', dsp?:false (stand-in DSP, no sound)}, {t:'key', k, down}, {t:'encoder', steps}, {t:'knob', steps}, {t:'volume', v}, {t:'ptt', down}, {t:'power', down},
+// in : {t:'pot', k:'IFSHIFT', v:0..1023}, {t:'load', image, settings?, model?:'SAT'|'HX', dsp?:false (stand-in DSP, no sound)}, {t:'key', k, down}, {t:'encoder', steps}, {t:'knob', steps}, {t:'volume', v}, {t:'ptt', down}, {t:'power', down},
 //      {t:'rx', pcm}, {t:'mic', pcm}, {t:'pause'}, {t:'resume'}, {t:'save'}, {t:'speed', max}, {t:'cat', bytes}
 // out: {t:'ready', model, dsp}, {t:'audio', rate:12000, pcm}, {t:'frame', w, h, bits, fields}, {t:'stat', ...}, {t:'saved', settings}, {t:'cat', bytes}, {t:'error', text}
 // No network, no SharedArrayBuffer. The firmware and settings arrive from the page; nothing leaves this worker except to the page.
 const WASM='/*WASM*/';
 // panel key letters (panel -> main command letters, measured). Names are provisional until each letter is tied to a key on the real panel.
-const KEYS={UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MV:'G',PWR:'7',MIC:'8',KEY:'9',DNL:'@'};
+const KEYS={UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MV:'G',PWR:'7',MIC:'8',KEY:'9',DNL:'@',AT:'3',FIL:'B'};
 // each name above was matched in the emulator to the display bit that the equivalent CAT command sets (docs: TS-480 FINDINGS); not checked on a real panel for(let i=48;i<92;i++){ const c=String.fromCharCode(i); if(c!=='S'&&c!=='U') KEYS['K'+c]=c; }   // '0'..'[' except S, U (the knobs)
+const POTS={IFSHIFT:'X'};   // panel potentiometers: letter + 4 hex digits (measured: X = IF SHIFT, +-1100 Hz)
 let dspOn=true,rxRes=0,rxAcc=0,E,mem,timer=0,last=0,debt=0,paused=false,max=false,off=false,seq=-1,sp=0,held={},vol=100,model='SAT';
 const send=(m,tr)=>postMessage(m,tr||[]);
 function drain(){ const n=E.e_nout(); if(!n) return; const o=E.e_out(),m=new Uint8Array(E.memory.buffer,o,n),c=[]; for(let i=0;i<n;i+=2) if(m[i]===1) c.push(m[i+1]); if(c.length) send({t:'cat',bytes:Uint8Array.from(c)}); }
@@ -38,6 +39,7 @@ onmessage=async({data:d})=>{ try { switch(d.t){
   case 'key': { const c=KEYS[d.k]||(d.k&&d.k.length===1?d.k:null); if(!c||!E) break; if(d.down){ held[d.k]={at:E.e_ms(),long:0}; E.e_key(c.charCodeAt(0),49); } else { delete held[d.k]; E.e_key(c.charCodeAt(0),48); } break; }
   case 'encoder': if(E) E.e_dial(d.steps|0); break;
   case 'knob': if(E) E.e_knob(d.steps|0); break;
+  case 'pot': if(E&&POTS[d.k]) E.e_pot(POTS[d.k].charCodeAt(0),Math.max(0,Math.min(1023,d.v|0))); break;   // {t:'pot', k:'IFSHIFT', v:0..1023}, 512 = centre
   case 'volume': vol=d.v; break;
   case 'rx': rxIn(d.pcm); break;
   case 'ptt': case 'mic': break;                       // transmit not modelled yet, accepted so a page can send them
