@@ -14,7 +14,7 @@ button,input,select{font:inherit;color:inherit;background:#0f1113;border:1px sol
 <section><p><input type="file" id="pick" accept=".zip,.exe,.bin" aria-label="TS-480 updater file"> <label><input type="radio" name="m" value="SAT" checked> TS-480SAT (100 W, tuner)</label> <label><input type="radio" name="m" value="HX"> TS-480HX (200 W)</label> <label><input type="checkbox" id="dsp" checked> Kenwood's DSP program (sound)</label></p>
 <p><button id="snd">Sound on</button> <label>Practice signal <select id="sig"><option value="0">none</option><option value="700">700 Hz tone + noise</option><option value="1000">1000 Hz tone + noise</option><option value="-1">noise only</option></select></label> <label>Volume <input id="vol" type="range" min="0" max="200" value="100"></label> <button id="save">Save settings</button> <button id="rmfw">Remove firmware</button> <button id="max">Full speed</button> <button id="ptt" title="hold to transmit">PTT</button> <label>Mic <select id="mic"><option value="0">none</option><option value="1000">1000 Hz test tone</option><option value="card">sound card</option></select></label> <label><input type="checkbox" id="mon"> TX monitor</label></p>
 <p>Click a key; hold it a second for its second function. Drag or scroll the knobs (main dial, MULTI; its outer ring is IF SHIFT; AF = volume). Keys drawn dimmer are not tied to a panel code yet.</p></section>
-<section><h2>PC commands (CAT, 9600 baud)</h2><form id="catf"><input id="cat" placeholder="FA00014195000;" aria-label="PC command"> <button>Send</button></form><pre id="log"></pre></section>
+<section><h2>PC commands (CAT, 9600 baud)</h2><form id="catf"><input id="cat" placeholder="FA00014195000;" aria-label="PC command"> <button>Send</button></form><p><button id="ser">CAT on a serial port</button> <span id="sers"></span></p><pre id="log"></pre></section>
 <section><h2>Engine view</h2><p>Panel codes not yet tied to a key (provisional, from the panel link): <span id="keys"></span></p><canvas id="lcd" width="160" height="48" hidden></canvas><div id="f"></div></section>
 <footer>TS-480 emulator, experimental. Original code and artwork; the panel is drawn from measured proportions. Nothing here has been checked against a real radio. Not affiliated with, endorsed by or supported by JVCKENWOOD; Kenwood and TS-480 are their trademarks, used only to say which radio this emulates.</footer></div>
 <script>/*FIRMWARE*/</script><script>/*THEMES*/</script><script>/*LAYOUT*/</script><script>/*FACE*/</script>
@@ -38,6 +38,15 @@ let saveT=0; const autosave=()=>{ clearTimeout(saveT); saveT=setTimeout(()=>w.po
 for(const r of document.querySelectorAll('[name=m]')) r.onchange=()=>img&&start(); // model choice is per session; settings are kept per model $('#dsp').onchange=()=>img&&start();
 async function start(){ const m=document.querySelector('[name=m]:checked').value; let s; try { s=await get('ee-'+m); } catch {} w.postMessage({t:'load',image:img.image.buffer.slice(0),model:m,dsp:$('#dsp').checked,settings:s}); }
 $('#save').onclick=()=>w.postMessage({t:'save'}); $('#max').onclick=()=>{ maxs=!maxs; $('#max').classList.toggle('on',maxs); w.postMessage({t:'speed',max:maxs}); };
+// CAT over Web Serial (Chrome/Edge): a real or virtual COM port carries the radio's PC port, so logging/control programs can talk to the emulated radio.
+// Bytes go only between the chosen port and the worker; nothing goes to a network.
+let ser=null; window.SERN=0;
+$('#ser').onclick=async()=>{ try { if(ser){ ser.stop=true; try{ await ser.r.cancel(); }catch(e){} try{ ser.w.releaseLock(); await ser.p.close(); }catch(e){} ser=null; $('#ser').textContent='CAT on a serial port'; $('#sers').textContent=''; return; }
+    if(!('serial' in navigator)) throw Error('this browser has no Web Serial (use Chrome or Edge)');
+    const p=await navigator.serial.requestPort(); await p.open({baudRate:9600}); ser={p,w:p.writable.getWriter(),r:p.readable.getReader(),stop:false};
+    $('#ser').textContent='Close serial port'; $('#sers').textContent='connected, 9600 baud';
+    (async()=>{ while(ser&&!ser.stop){ const {value,done}=await ser.r.read(); if(done) break; if(value&&value.length){ SERN+=value.length; w.postMessage({t:'cat',bytes:Array.from(value)}); } } })().catch(e=>{ $('#sers').textContent='serial: '+e.message; });
+  } catch(e){ $('#sers').textContent=e.message; } };
 $('#catf').onsubmit=e=>{ e.preventDefault(); const t=$('#cat').value.trim(); if(t){ w.postMessage({t:'cat',bytes:[...t].map(c=>c.charCodeAt(0))}); $('#log').textContent+='> '+t+'\n'; } };
 // sound: 12 kHz receive audio from the DSP, queued on a Web Audio clock; practice signal: 48 kHz into the receiver every 50 ms
 let ac=null,at=0,ph=0,mph=0,mic=null; window.AUD={n:0,ss:0}; window.TXA={n:0,ss:0};
@@ -57,7 +66,7 @@ w.onmessage=({data:d})=>{ if(d.t==='frame'){ FACE.show(d.fields); $('#f').textCo
   else if(d.t==='audio') play(d.pcm);
   else if(d.t==='txaudio') play(d.pcm,true);
   else if(d.t==='ready') FACE.lit(true);
-  else if(d.t==='cat') $('#log').textContent+=String.fromCharCode(...d.bytes).replace(/;/g,';\n');
+  else if(d.t==='cat'){ $('#log').textContent+=String.fromCharCode(...d.bytes).replace(/;/g,';\n'); if(ser) ser.w.write(Uint8Array.from(d.bytes)).catch(()=>{}); }
   else if(d.t==='stat'){ window.ST=d; $('#stat').textContent=`${d.model} ${(d.ms/1000).toFixed(1)} s, speed ${d.speed?.toFixed(2)}x${d.off?' (off)':''}`; FACE.lit(!d.off); FACE.led(d.tx); if(d.dirty) autosave(); }
   else if(d.t==='saved'){ const m=document.querySelector('[name=m]:checked').value; put('ee-'+m,d.settings.buffer.slice(0)).then(()=>{ window.SAVEDDB=m; }); }
   else if(d.t==='error') $('#note').textContent=d.text; };
