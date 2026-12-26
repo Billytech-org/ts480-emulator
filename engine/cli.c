@@ -1,6 +1,6 @@
 /* ts480emu - command driven front end.  usage: ts480emu ROM [-hx] [-dsp] [-e eeprom.bin] < script   (default model TS-480SAT)
    script: run SEC | key C V | dial N | knob N | display | press-power | pin PORT BIT V | adc MUX CH VAL | tx CH TEXT | txh CH HEX.. | peek ADDR N | poke ADDR HEX.. |
-           latch N VAL | trace io|hpi|sci N | regs | irqs | save FILE | dsp N ADDR CNT | dspw N ADDR VAL | echo TEXT */
+           latch N VAL | alive 0|1 | trace io|hpi|sci N | regs | irqs | save FILE | dsp N ADDR CNT | dspw N ADDR VAL | echo TEXT */
 #include "machine.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +17,9 @@ void illegal(u32 pc,u16 op){ printf("[%.6f] ILLEGAL %04x at %06x\n",now(),op,pc)
 static u8 line[4][512]; static int ln[4];
 static void flushl(int c){ if(!ln[c])return; printf("[%.6f] SCI%d>",now(),c); for(int i=0;i<ln[c];i++)printf(" %02x",line[c][i]); printf("  |"); for(int i=0;i<ln[c];i++)putchar(line[c][i]>=32&&line[c][i]<127?line[c][i]:'.'); puts("|"); ln[c]=0; }
 static void tx(int c,u8 b){ if(!(tsci>>c&1))return; line[c][ln[c]++]=b; if(c==0&&b==13){ int n=panel_len(line[0]); if(n>=0&&ln[0]<n+2)return; } if(b==13||(c>=1&&b==';')||ln[c]>=500)flushl(c); }
-static void run(double s){ if(!bad)machine_run(cpu.cyc+(u64)(s*CLK)); }
+static int alive; static u64 alive_at;   /* 'alive 1': panel keep-alive as in the web engine (S0000 every 250 ms after 1.5 s) */
+static void run(double s){ u64 end=cpu.cyc+(u64)(s*CLK); while(!bad&&cpu.cyc<end){ u64 e=end; if(alive){ if(alive_at<CLK*3/2)alive_at=CLK*3/2; if(alive_at<e)e=alive_at; } machine_run(e); if(machine_stop)break;
+    if(alive&&cpu.cyc>=alive_at){ panel_dial(0); alive_at+=CLK/4; } } }
 int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,f)!=0x40000){fprintf(stderr,"rom?\n");return 1;} fclose(f); memset(eeprom,0xff,sizeof eeprom);
   for(int i=2;i<ac;i++){ if(!strcmp(av[i],"-hx"))board_hx=1; if(!strcmp(av[i],"-dsp"))real_dsp=1; }
   for(int i=2;i+1<ac;i++) if(!strcmp(av[i],"-e")){ if((f=fopen(av[++i],"rb"))){ if(fread(eeprom,1,16384,f)!=16384)fprintf(stderr,"short eeprom\n"); fclose(f);} }
@@ -42,7 +44,7 @@ int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,
     else if(!strcmp(c,"dspdump")){ f=fopen(A,"wb"); fwrite(dspmem[0],2,65536,f); fclose(f); }
     else if(!strcmp(c,"dsp")){ int n=atoi(A)-1; u32 x=H; int k=H; printf("DSP%d %04x:",n+1,x); while(k--)printf(" %04x",dspmem[n&1][x++&0xffff]); puts(""); }
     else if(!strcmp(c,"dspw")){ int n=atoi(A)-1; u32 x=H; dspmem[n&1][x&0xffff]=H; }
-    else if(!strcmp(c,"watch")){ extern u32 watch_lo,watch_hi; extern int watch_n; watch_lo=H; watch_hi=watch_lo+H-1; watch_n=40; }
+    else if(!strcmp(c,"watch")){ extern u32 watch_lo,watch_hi; extern int watch_n; watch_lo=H; watch_hi=watch_lo+H-1; watch_n=40; a=strtok(0," \n"); if(a)watch_n=atoi(a); }
     else if(!strcmp(c,"key")){ char*k=A; char*v=A; panel_key(*k,*v); }
     else if(!strcmp(c,"dial")){ panel_dial(atoi(A)); } else if(!strcmp(c,"knob")){ panel_knob(atoi(A)); } else if(!strcmp(c,"pot")){ char*k=A; panel_pot(*k,strtol(A,0,0)); }
     else if(!strcmp(c,"display")){ for(int i=32;i<128;i++) if(panel_field[i][0]){ printf("field %c:",i); for(int j=0;j<16&&panel_field[i][j];j++){ u8 x=panel_field[i][j]; if(x>=32&&x<127)putchar(x); else printf("<%02x>",x);} puts(""); } }
@@ -53,5 +55,6 @@ int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,
     else if(!strcmp(c,"dspaudio")){ char*fn=A; double sec=atof(A); wav=fopen(fn,"wb"); static const u8 hdr[44]={0}; fwrite(hdr,1,44,wav); wav_n=0; for(int k=0;k<2;k++){ ost[k].s=0; ost[k].ss=0; ost[k].mx=0; } run(sec);
       u32 bytes=wav_n*4; u8 h[44]={'R','I','F','F'}; u32 v; v=36+bytes; memcpy(h+4,&v,4); memcpy(h+8,"WAVEfmt ",8); v=16; memcpy(h+16,&v,4); u16 x=1; memcpy(h+20,&x,2); x=2; memcpy(h+22,&x,2); v=12000; memcpy(h+24,&v,4); v=48000; memcpy(h+28,&v,4); x=4; memcpy(h+32,&x,2); x=16; memcpy(h+34,&x,2); memcpy(h+36,"data",4); memcpy(h+40,&bytes,4);
       fseek(wav,0,SEEK_SET); fwrite(h,1,44,wav); fclose(wav); wav=0; for(int k=0;k<2;k++) printf("DSP out word %d: frames %u mean %.1f rms %.1f max %d\n",k,wav_n,wav_n?ost[k].s/wav_n:0,wav_n?sqrt(ost[k].ss/wav_n-(ost[k].s/wav_n)*(ost[k].s/wav_n)):0,ost[k].mx); }
+    else if(!strcmp(c,"alive")){ alive=atoi(A); }
     else if(!strcmp(c,"echo")){ a=strtok(0,"\n"); puts(a?a:""); } else printf("? %s\n",c); }
   for(int i=0;i<4;i++)flushl(i); return bad; }
