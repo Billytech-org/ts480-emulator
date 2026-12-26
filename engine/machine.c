@@ -52,7 +52,7 @@ static void ee_update(void){ u8 p=IO(0xff00); int cs=!(p>>5&1), sck=p>>3&1, si=p
   ee.cs=cs; ee.sck=sck; }
 /* ---- DSP host ports (C5402 8-bit HPI): A0=HBIL A1,A2=HCNTL A3=read ---- */
 /* real_dsp: run Kenwood's DSP program on our C54x core (98.304 MHz, about 4.44 DSP instructions per H8S clock); otherwise a stand-in says ready */
-int real_dsp, dsp_on, dsp_idle; u64 dsp_skipped; static u64 dsp_last, dsp_instr; static double dsp_debt;
+u32 hpic_writes[256]; int real_dsp, dsp_on, dsp_idle; u64 dsp_skipped; static u64 dsp_last, dsp_instr; static double dsp_debt;
 static void dsp_catchup(void){ if(!dsp_on){ dsp_last=cpu.cyc; return; } dsp_debt+=(double)(cpu.cyc-dsp_last)*(98304000.0/CLK); dsp_last=cpu.cyc; if(dsp_debt>2e6) dsp_debt=2e6;
   while(dsp_debt>=1){ u64 n=(u64)dsp_debt; if(n>1024)n=1024; dsp_debt-=n; dsp_instr+=n; if(dsp_idle){ dsp_skipped+=n; continue; }
     c54.bio=(int)(dsp_instr*24000/98304000)&1; u32 w0=c54.nwr; c54.biopoll=0; c54.pcmin=0xffff; c54.pcmax=0; c54_run(n);
@@ -64,7 +64,7 @@ int dsp2_load_tables(const char*fn){ FILE*f=fopen(fn,"r"); if(!f)return 0; char 
     while((c=strtok(0," \n"))){ u32 v=strtoul(c,0,10); dspmem[1][a++&0xffff]=v>>16; dspmem[1][a++&0xffff]=v; } n++; } fclose(f); return n; }
 #endif
 static void dsp_boot(void){ dspmem[0][0x63]=dspmem[1][0x63]=0x3120; dspmem[0][0x62]=0x6769; dspmem[1][0x62]=0x7904; }
-static u16 hpi_rw(int n,int cn,int rd,u16 v){ if(n==0){ dsp_catchup(); if(!rd) dsp_idle=0; } if(cn==0){ if(!rd)hpi[n].c=v; return hpi[n].c|8; } if(cn==2){ if(!rd)hpi[n].a=v; return hpi[n].a; }
+static u16 hpi_rw(int n,int cn,int rd,u16 v){ if(n==0){ dsp_catchup(); if(!rd) dsp_idle=0; } if(cn==0){ if(!rd){ hpi[n].c=v; hpic_writes[v&0xff]++; if(n==0&&(v&4)&&dsp_on) c54_irq(9); } return hpi[n].c|8; }   /* HPIC DSPINT -> HPINT */ if(cn==2){ if(!rd)hpi[n].a=v; return hpi[n].a; }
   if(cn==1&&!rd) hpi[n].a++; if(!rd){ hpi_writes++; dspmem[n][hpi[n].a]=v; if(n==0&&hpi[n].a==0x7f&&v){ hpi_boots++; dsp_entry=v; if(real_dsp){ c54_reset(); c54.mem=dspmem[0]; c54.pc=v; c54.bio=1; dsp_on=1; } else dspmem[0][0x60]=0x3310; } /* C5402 HPI boot: entry written to 007F; stand-in for Kenwood's DSP code: say ready */ if(trace_hpi) TRACE("[%.6f] DSP%d[%04x]=%04x pc=%05x\n",(double)cpu.cyc/CLK,n+1,hpi[n].a,v,cpu.pc); return v; }
   v=dspmem[n][hpi[n].a]; if(trace_hpi>1) TRACE("[%.6f] rd DSP%d[%04x]=%04x pc=%05x\n",(double)cpu.cyc/CLK,n+1,hpi[n].a,v,cpu.pc); if(cn==1)hpi[n].a++; return v; }
 static u8 ext_rd(u32 a){ int n=a>>21; if(n==1||n==2){ static u16 l[2]; int cn=a>>1&3; if(!(a&1)) l[n-1]=hpi_rw(n-1,cn,1,0), hpi[n-1].d=l[n-1]; return a&1?l[n-1]:l[n-1]>>8; }

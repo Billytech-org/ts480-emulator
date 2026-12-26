@@ -271,7 +271,10 @@ void c54_fx(u16 pc0,u16 op){ int s=op>>9&1,d=op>>8&1; u16 w; int z;
   if((op&0xfe00)==0xfe00){ int n=op>>9&1; c54.xc_skip=cond(op&0xff)?0:(n?2:1); return; }           /* XC n,cond */
   bad(pc0,op); }
 /* run with repeat, block repeat and delayed-branch handling */
-void c54_run(u64 n){ while(n--&&!c54.halt){ if(c54.idle){ c54.cyc++; continue; }
+/* maskable interrupts: IFR/IMR bit k -> vector 16+k at IPTR*128 + 4*(16+k); not taken inside repeats or delay slots */
+void c54_irq(int k){ c54.ifr|=1<<k; c54.idle=0; }
+static int take_irq(void){ u16 p=c54.ifr&c54.imr; if(!p||(ST1&INTM)||rpt_on||dly||c54.xc_skip) return 0; int k=0; while(!(p>>k&1)) k++; c54.ifr&=~(1<<k); push(c54.pc); ST1|=INTM; c54.pc=((c54.pmst>>7)<<7)+4*(16+k); c54.nirq++; return 1; }
+void c54_run(u64 n){ while(n--&&!c54.halt){ take_irq(); if(c54.idle){ c54.cyc++; continue; }
     u16 pc=c54.pc; int was_dly=dly;
     if(c54.xc_skip){ int k=c54.xc_skip; c54.xc_skip=0; while(k>0){ u16 sk=c54.pc; c54_step_dry(); k-=(u16)(c54.pc-sk); } continue; }
     if(pc<c54.pcmin) c54.pcmin=pc; if(pc>c54.pcmax) c54.pcmax=pc; c54_step(); if(c54.halt) return;
@@ -283,6 +286,6 @@ void c54_run(u64 n){ while(n--&&!c54.halt){ if(c54.idle){ c54.cyc++; continue; }
 void c54_step_dry(void){ int sr=rpt_on,sd=dly; u16 st=dlyto; C54 save=c54; u16 *m=c54.mem; static u16 shadow[65536]; memcpy(shadow,m,sizeof shadow); c54.mem=shadow; c54_step(); u16 pc=c54.pc; c54=save; c54.pc=pc; rpt_on=sr; dly=sd; dlyto=st; }
 #ifndef TS480_WEB
 #include <stdio.h>
-void c54_status(void){ printf("DSP pc=%04x halt=%d bad=%08x cyc=%llu A=%010llx B=%010llx SP=%04x ST0=%04x ST1=%04x IMR=%04x IFR=%04x\n",c54.pc,c54.halt,c54.bad,(unsigned long long)c54.cyc,
-  (unsigned long long)(c54.a&0xffffffffffull),(unsigned long long)(c54.b&0xffffffffffull),c54.ar[8],c54.st0,c54.st1,c54.imr,c54.ifr); }
+void c54_status(void){ printf("DSP pc=%04x halt=%d bad=%08x cyc=%llu A=%010llx B=%010llx SP=%04x ST0=%04x ST1=%04x IMR=%04x IFR=%04x PMST=%04x irqs=%u\n",c54.pc,c54.halt,c54.bad,(unsigned long long)c54.cyc,
+  (unsigned long long)(c54.a&0xffffffffffull),(unsigned long long)(c54.b&0xffffffffffull),c54.ar[8],c54.st0,c54.st1,c54.imr,c54.ifr,c54.pmst,c54.nirq); }
 #endif

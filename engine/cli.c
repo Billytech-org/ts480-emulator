@@ -40,6 +40,6 @@ int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,
     else if(!strcmp(c,"key")){ char*k=A; char*v=A; panel_key(*k,*v); }
     else if(!strcmp(c,"dial")){ panel_dial(atoi(A)); } else if(!strcmp(c,"knob")){ panel_knob(atoi(A)); }
     else if(!strcmp(c,"display")){ for(int i=32;i<128;i++) if(panel_field[i][0]){ printf("field %c:",i); for(int j=0;j<16&&panel_field[i][j];j++){ u8 x=panel_field[i][j]; if(x>=32&&x<127)putchar(x); else printf("<%02x>",x);} puts(""); } }
-    else if(!strcmp(c,"dspstat")){ extern void c54_status(void); extern u64 dsp_skipped; extern int dsp_idle; c54_status(); printf("DSP idle %d, skipped %llu instructions\n",dsp_idle,(unsigned long long)dsp_skipped); }
+    else if(!strcmp(c,"dspstat")){ extern void c54_status(void); extern u64 dsp_skipped; extern int dsp_idle; c54_status(); printf("DSP idle %d, skipped %llu instructions\n",dsp_idle,(unsigned long long)dsp_skipped); extern u32 hpic_writes[256]; for(int i=0;i<256;i++) if(hpic_writes[i]) printf("HPIC %02x x%u\n",i,hpic_writes[i]); }
     else if(!strcmp(c,"echo")){ a=strtok(0,"\n"); puts(a?a:""); } else printf("? %s\n",c); }
   for(int i=0;i<4;i++)flushl(i); return bad; }
