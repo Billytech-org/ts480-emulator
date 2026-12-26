@@ -235,7 +235,14 @@ static void io_wr(u32 a,u8 v){ a&=0xffff; io_seen[a>>5]|=1u<<(a&31); if(!io_wpc[
   if(a==0xfde5) intm2=(v>>4&3)==2;
   if(a==0xff00) ee_update(); (void)dsp_boot;
   if(trace_io>1&&o!=v&&((a>=0xff00&&a<=0xff0f)||(a>=0xfe30&&a<=0xfe3f))) TRACE("[%.6f] IO %04x %02x->%02x pc=%05x\n",(double)cpu.cyc/CLK,a,o,v,cpu.pc); }
-u8 rd8(u32 a){ a&=0xffffff; if(a<0x40000)return rom[a]; if(a>=0xffdc00&&a<0xfffc00)return ram[a-0xffdc00]; cpu.cyc++; if(a>=0xfff800)return io_rd(x2338(a)); cpu.cyc+=2; ext_hits++; ext_last=a; return ext_rd(a); }
+#ifndef TS480_WEB
+u32 rwatch_a=0; u32 rwatch_pc[64]; u32 rwatch_n[64]; int rwatch_k;   /* CLI 'rwatch ADDR': distinct PCs that read one RAM byte */
+static void rwatch_hit(void){ for(int i=0;i<rwatch_k;i++) if(rwatch_pc[i]==cpu.pc){ rwatch_n[i]++; return; } if(rwatch_k<64){ rwatch_pc[rwatch_k]=cpu.pc; rwatch_n[rwatch_k++]=1; } }
+#define RWATCH(a) if(rwatch_a&&(a)==rwatch_a) rwatch_hit();
+#else
+#define RWATCH(a)
+#endif
+u8 rd8(u32 a){ a&=0xffffff; RWATCH(a) if(a<0x40000)return rom[a]; if(a>=0xffdc00&&a<0xfffc00)return ram[a-0xffdc00]; cpu.cyc++; if(a>=0xfff800)return io_rd(x2338(a)); cpu.cyc+=2; ext_hits++; ext_last=a; return ext_rd(a); }
 u32 watch_lo=1,watch_hi=0; int watch_n=40;
 void wr8(u32 a,u8 v){ 
 #ifndef TS480_WEB

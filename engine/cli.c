@@ -59,6 +59,7 @@ int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,
     else if(!strcmp(c,"dspwatch")){ extern unsigned short dw_lo,dw_hi; extern int dw_n; dw_lo=H; dw_hi=dw_lo+H-1; dw_n=0; }
     else if(!strcmp(c,"dspwatched")){ extern struct dwent { unsigned short pc,a; unsigned char w; unsigned n; unsigned short v; } dw_tab[]; extern int dw_n; for(int i=0;i<dw_n;i++) printf("DSP %s %04x at pc %04x x%u last %04x\n",dw_tab[i].w?"wr":"rd",dw_tab[i].a,dw_tab[i].pc,dw_tab[i].n,dw_tab[i].v); }
     else if(!strcmp(c,"dspport")){ extern unsigned short dsp_port0; dsp_port0=H; }
+    else if(!strcmp(c,"rwatch")){ extern u32 rwatch_a,rwatch_pc[],rwatch_n[]; extern int rwatch_k; a=strtok(0," \n"); if(a){ rwatch_a=strtoul(a,0,16); rwatch_k=0; } else for(int i=0;i<rwatch_k;i++) printf("R %06x pc=%05x x%u\n",rwatch_a,rwatch_pc[i],rwatch_n[i]); }
     else if(!strcmp(c,"swr")){ extern double ant_swr; ant_swr=atof(A); if(ant_swr<1)ant_swr=1; }
     else if(!strcmp(c,"alive")){ alive=atoi(A); }
     else if(!strcmp(c,"echo")){ a=strtok(0,"\n"); puts(a?a:""); } else printf("? %s\n",c); }

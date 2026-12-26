@@ -30,6 +30,7 @@ against a real radio.
     sh windows/build.sh; sh windows/test_wine.sh   # Windows installer (makensis 3, Pillow), checked under Wine
     python3 tests/boot_test.py IMAGE.bin; python3 tests/panel_test.py IMAGE.bin; python3 tests/cat_test.py IMAGE.bin
     python3 tests/web_test.py UPDATER.zip     # headless Chromium, from file://
+    H8300_AS=.. H8300_OBJCOPY=.. H8300_RUN=.. python3 tests/h8s_diff.py [SEED] [N]   # our H8S core vs the GNU simulator (GPL, run only, not shipped)
     TS480_ROMS=dir-with-your-images python3 tools/release_check.py   # before anything is published
 
 IMAGE.bin is the 256 KB main image from your updater; `web/firmware.js` (importUpdater) finds it in
