@@ -3,8 +3,8 @@
 // The choice and the operator's own colours stay in this browser (localStorage), nothing is sent anywhere.
 const THEME=(()=>{
 // group: [name in the Colours panel, the group's base colour in the drawing]
-const G={case:['Body','#2a2b2f'],deck:['Front','#1a1b1e'],key:['Keys and knobs','#2c2d31'],ink:['Main legends','#ececf0'],fn:['Second legends','#c4c6cc'],
-  trim:['Metal trim','#8d9096'],mark:['Knob mark','#e9e9ee'],model:['Model name','#d6d7dc'],plate:['Key rims','#55575d'],lcd:['Display light','#f3a33c'],lcdink:['Display ink','#20120a'],page:['Page','#16181b']};
+const G={case:['Body and knobs','#2b2d30'],deck:['Display frame','#0c0d0e'],key:['Keys','#b7c4cf'],ink:['Main legends','#1b2126'],fn:['Second legends','#e2863c'],
+  trim:['Main dial','#8d9096'],mark:['Knob marks','#e9e9ee'],model:['Model name','#c9ccd1'],plate:['Key pits','#0a0b0c'],lcd:['Display light','#fbc02f'],lcdink:['Display ink','#20120a'],page:['Page','#16181b']};
 const LIST=[
  {id:'radio',name:'Like the radio'},
  {id:'franken',name:'FrankenVerter',vars:{case:'#17191c',deck:'#101214',key:'#1a1d21',ink:'#fb923c',fn:'#2dd4bf',trim:'#5b6068',mark:'#2dd4bf',model:'#f97316',plate:'#0f766e',lcd:'#0b1214',lcdink:'#2dd4bf',page:'#08090a'}},

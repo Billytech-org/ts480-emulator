@@ -15,51 +15,75 @@ function digitSvg(id,x,y,w,h,t){ let s=`<g id="${id}">`; SEGS.forEach(([x0,y0,x1
     const ax=x+x0*w+sl(y0),ay=y+y0*h,bx=x+x1*w+sl(y1),by=y+y1*h,hz=y0===y1,dx=hz?t*.9:0,dy=hz?0:t*.9;
     s+=`<path class="sg" data-i="${i}" d="M${(ax+dx).toFixed(1)} ${(ay+dy).toFixed(1)}L${(bx-dx).toFixed(1)} ${(by-dy).toFixed(1)}" stroke-width="${t}" stroke-linecap="round"/>`; });
   return s+'</g>'; }
+// scalloped outline (grip of the rubber rings): n lobes, depth d
+const lobes=(X,Y,R,n,d)=>{ let p=''; for(let i=0;i<n*12;i++){ const t=i/(n*12)*2*Math.PI, r=R-d*(1-Math.cos(t*n))/2; p+=(i?'L':'M')+(X+Math.sin(t)*r).toFixed(1)+' '+(Y-Math.cos(t)*r).toFixed(1); } return p+'Z'; };
+const TILT={PF:12,'ATT/PRE':12,AT:13,QMI:-4,QMR:-3,'A/B':-2,'A=B':3,MODE:5,MENU:4,MHz:3,CL:-2,XIT:-2,RIT:-3};
 function build(box,p){ post=p;
-  const CASE=V('case','#2a2b2f'),CASEL=V('case','#3b3c41'),DECK=V('deck','#1a1b1e'),KEY=V('key','#2c2d31'),KEYL=V('key','#45464b'),INK=V('ink','#ececf0'),FN=V('fn','#c4c6cc'),
-    TRIM=V('trim','#8d9096'),TRIMD=V('trim','#5d6066'),MARK=V('mark','#e9e9ee'),MODEL=V('model','#d6d7dc'),RIM=V('plate','#55575d'),LCD=V('lcd','#f3a33c'),LCDD=V('lcd','#d9851f'),INKL=V('lcdink','#20120a');
-  const defs=`<linearGradient id="t480-body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${CASEL}"/><stop offset=".35" stop-color="${CASE}"/><stop offset="1" stop-color="${DECK}"/></linearGradient>
-<radialGradient id="t480-lcd" cx=".5" cy=".35" r=".8"><stop offset="0" stop-color="${LCD}"/><stop offset="1" stop-color="${LCDD}"/></radialGradient>
-<radialGradient id="t480-knob" cx=".42" cy=".35" r=".75"><stop offset="0" stop-color="${KEYL}"/><stop offset="1" stop-color="${KEY}"/></radialGradient>
-<linearGradient id="t480-cap" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${KEYL}"/><stop offset="1" stop-color="${KEY}"/></linearGradient>`;
-  let h=`<path d="M60 8H${W-60}Q${W-8} 8 ${W-8} 70V${H-90}Q${W-8} ${H-10} ${W-80} ${H-8}H80Q8 ${H-10} 8 ${H-90}V70Q8 8 60 8Z" fill="url(#t480-body)" stroke="${TRIMD}" stroke-width="5"/>`;
-  // upper deck with the display window, lower deck with the keys and knobs
-  const bz=L.bezel; h+=`<rect x="${u(bz.x)}" y="${u(bz.y)}" width="${u(bz.w)}" height="${u(bz.h)-110}" rx="26" fill="${DECK}" stroke="${TRIMD}" stroke-width="3"/>`;
+  const c=(g,h)=>V(g,h), CASE=c('case','#2b2d30'),CASEL=c('case','#45484d'),CASED=c('case','#17181a'),DECK=c('deck','#0c0d0e'),DECKL=c('deck','#2a2c2f'),
+    KEY=c('key','#b7c4cf'),KEYL=c('key','#e6eef4'),KEYD=c('key','#7f8d99'),INK=c('ink','#1b2126'),FN=c('fn','#e2863c'),TRIM=c('trim','#8d9096'),TRIML=c('trim','#e8eaed'),TRIMD=c('trim','#34363a'),
+    MARK=c('mark','#e9e9ee'),MODEL=c('model','#c9ccd1'),PIT=c('plate','#0a0b0c'),LCD=c('lcd','#fbc02f'),LCDD=c('lcd','#eda31a'),INKL=c('lcdink','#20120a');
+  const G=(id,x2,y2,st)=>`<linearGradient id="t480-${id}" x1="0" y1="0" x2="${x2}" y2="${y2}">${st.map(([o,k,op])=>`<stop offset="${o}" stop-color="${k}"${op!=null?` stop-opacity="${op}"`:''}/>`).join('')}</linearGradient>`;
+  const defs=G('body',0,1,[[0,CASEL],[.12,CASE],[.55,CASE],[1,CASED]])+G('lcd',.15,1,[[0,LCD],[.55,LCD],[1,LCDD]])+G('cap',0,1,[[0,KEYL],[.3,KEY],[.8,KEY],[1,KEYD]])+G('glass',.35,1,[[0,DECKL],[.4,DECK],[.41,DECK],[1,DECK]])+
+    G('rub',1,1,[[0,CASEL],[.45,CASE],[1,CASED]])+G('side',1,0,[['0','#000',.45],[.06,'#000',0],[.94,'#000',0],[1,'#000',.5]])+G('shine',0,1,[[0,'#fff',.14],[.3,'#fff',0]])+
+    `<radialGradient id="t480-metal" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="${TRIM}"/><stop offset=".9" stop-color="${TRIM}"/><stop offset=".97" stop-color="${TRIML}"/><stop offset="1" stop-color="${TRIMD}"/></radialGradient>
+<radialGradient id="t480-dimple" cx=".5" cy=".28" r=".8"><stop offset="0" stop-color="#000" stop-opacity=".9"/><stop offset=".55" stop-color="#000" stop-opacity=".45"/><stop offset=".85" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity=".1"/></radialGradient>
+<filter id="t480-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="8"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .14 -.03"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+<filter id="t480-soft" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="7"/></filter>`;
+  const shell='M165 14Q168 3 190 3H1495Q1512 3 1517 13L1712 17Q1796 24 1808 112L1826 292L1816 696Q1804 760 1712 764H1272Q1190 780 1098 764H112Q24 760 14 690L3 262L13 112Q26 22 112 17Z';
+  let h=`<path d="${shell}" fill="url(#t480-body)" stroke="#000" stroke-width="3"/><path d="${shell}" fill="#fff" filter="url(#t480-grain)"/><path d="${shell}" fill="url(#t480-side)"/><path d="${shell}" fill="url(#t480-shine)"/>`;
+  // seams of the moulding: a dark line with a light edge under it
+  const seam=d=>`<path d="${d}" fill="none" stroke="#000" stroke-width="3" opacity=".65"/><path d="${d}" transform="translate(0 2.6)" fill="none" stroke="#fff" stroke-width="1.6" opacity=".12"/>`;
+  h+=seam('M165 14C178 30 186 130 208 338')+seam('M1517 13C1500 60 1478 200 1474 338')+seam('M8 282C70 296 140 312 208 338C420 362 700 360 888 368C1000 384 1040 400 1190 402')+seam('M1474 338C1580 306 1700 270 1824 264')+seam('M888 368Q800 560 888 742')+seam('M1474 338Q1610 560 1492 744')+seam('M244 742L240 420Q238 360 208 338');
+  // display window
   const lc=L.lcd, lx=u(lc.x), ly=u(lc.y), lw=u(lc.w), lh=u(lc.h);
-  h+=`<rect x="${lx}" y="${ly}" width="${lw}" height="${lh}" rx="10" fill="url(#t480-lcd)" stroke="#000" stroke-opacity=".55" stroke-width="5"/>`;
-  h+=`<g id="t480-lcdink" fill="${INKL}" stroke="${INKL}" font-family="'Arial Narrow',Arial,sans-serif" font-weight="700">`;
-  const fy=ly+lh*.30, fh=lh*.52, fw=fh*.48, gap=fw*.42; let fx=lx+lw*.40;
-  for(let i=0;i<8;i++){ h+=digitSvg('t480-d'+i,fx,fy,fw,fh,9); fx+=fw+gap+(i===2||i===5?gap*.9:0); if(i===2||i===5) h+=`<circle class="sg" id="t480-dp${i}" cx="${(fx-gap*1.2).toFixed(1)}" cy="${(fy+fh).toFixed(1)}" r="6"/>`; }
-  const ic=[['ATT','att'],['PRE','pre'],['AGC','agc'],['F','agcf'],['NB','nb'],['NR1','nr1'],['NR2','nr2'],['BC','bc'],['PROC','proc'],['VOX','vox'],['FINE','fine'],['RIT','rit'],['XIT','xit'],['SPLIT','split']];
-  let ix=lx+22; for(const [t,k] of ic){ h+=`<text class="sg" id="t480-i-${k}" x="${ix}" y="${ly+38}" font-size="27" stroke="none">${t}</text>`; ix+=t.length*15+22; }
-  h+=`<text class="sg" id="t480-mode" x="${lx+22}" y="${ly+lh*.62}" font-size="52" stroke="none">USB</text><text class="sg" id="t480-vfo" x="${lx+22}" y="${ly+lh*.88}" font-size="38" stroke="none">VFO A</text>`;
-  h+=`<text class="sg" id="t480-sub" x="${lx+lw-24}" y="${ly+lh*.93}" font-size="30" text-anchor="end" stroke="none" font-family="monospace"></text><text class="sg" id="t480-fn" x="${lx+lw*.34}" y="${ly+lh*.93}" font-size="30" stroke="none" font-family="monospace"></text></g>`;
-  h+=`<text x="${lx+lw}" y="${ly-18}" fill="${MODEL}" font-size="24" text-anchor="end" font-weight="600" letter-spacing="1">HF/50MHz ALL MODE TRANSCEIVER <tspan font-size="30" font-weight="800">TS-480</tspan></text>`;
-  // DNL / NR / FIL / BC cluster
-  const dn=L.keys.find(k=>k.name==='DNL'), bc=L.keys.find(k=>k.name==='BC'), cx=u(dn.x+dn.w/2), cy=u((dn.y+bc.y+bc.h)/2), r=u((bc.y+bc.h-dn.y)/2)+40;
-  h+=`<path d="M${cx} ${cy-r}Q${cx+12} ${cy-r} ${cx+r*.9} ${cy-12}Q${cx+r} ${cy} ${cx+r*.9} ${cy+12}L${cx+12} ${cy+r-6}Q${cx} ${cy+r+4} ${cx-12} ${cy+r-6}L${cx-r*.9} ${cy+12}Q${cx-r} ${cy} ${cx-r*.9} ${cy-12}L${cx-12} ${cy-r+6}Q${cx} ${cy-r-4} ${cx} ${cy-r}Z" fill="none" stroke="${RIM}" stroke-width="4"/>`;
-  // keys: rounded caps with italic legends, like the radio
-  for(const k of L.keys){ const x=u(k.x),y=u(k.y),w=u(k.w),hh=u(k.h),m=MAP[k.name]; const fs=Math.min(hh*.62,w/(k.name.length*.62+.3));
-    h+=`<g class="key${m?'':' nomap'}" data-k="${m||'X-'+k.name}" role="button" aria-label="${esc(k.name)}"><title>${esc(k.name)}${m?'':' (not tied to a panel code yet)'}</title><g class="cap"><rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${hh/2}" fill="url(#t480-cap)" stroke="${RIM}" stroke-width="4"/>`+
-      `<text x="${x+w/2}" y="${y+hh/2+fs*.36}" font-size="${fs.toFixed(1)}" fill="${INK}" text-anchor="middle" font-style="italic" font-weight="600">${esc(k.name)}</text></g></g>`; }
-  for(const l of L.labels){ const t=l.t==='AF'||l.t==='SQL'||l.t==='MULTI'||l.t==='IF'||l.t==='SHIFT'; h+=`<text x="${u(l.x)}" y="${(u(l.y)+u(l.size)*.3).toFixed(1)}" font-size="${(u(l.size)*.8).toFixed(1)}" fill="${t?INK:FN}" text-anchor="middle" font-weight="500">${esc(l.t)}</text>`; }
+  h+=`<path d="M180 66H1506C1492 150 1482 250 1477 334Q800 342 212 334C206 240 194 150 180 66Z" fill="url(#t480-glass)" stroke="#000" stroke-width="3"/><path d="M182 68H1504" stroke="#fff" stroke-width="2" opacity=".16"/>`;
+  h+=`<rect x="${lx-6}" y="${ly-6}" width="${lw+12}" height="${lh+12}" rx="13" fill="#000"/><rect x="${lx}" y="${ly}" width="${lw}" height="${lh}" rx="8" fill="url(#t480-lcd)"/><path d="M${lx+4} ${ly+3}H${lx+lw-4}" stroke="#000" stroke-width="7" opacity=".22"/>`;
+  const X=f=>(lx+lw*f).toFixed(1), Y=f=>(ly+lh*f).toFixed(1);
+  h+=`<g id="t480-lcdink" fill="${INKL}" stroke="${INKL}" font-family="'Arial Narrow','Liberation Sans Narrow',Arial,sans-serif" font-weight="700">`;
+  // meter: the panel's own scale and 30 bars (ids t480-b0..29, off until the meter field drives them)
+  const mx=.035, mw=.235, T=(t,f,y,z=19,o='')=>`<text x="${X(f)}" y="${Y(y)}" font-size="${z}" stroke="none" ${o}>${t}</text>`;
+  h+=`<g opacity=".88">`+T('S',mx-.012,.36)+['1','3','5','7','9'].map((t,i)=>T(t,mx+.012+i*.024,.33)).join('')+T('20',mx+.145,.33)+T('40',mx+.185,.33)+T('60dB',mx+.222,.33)+T('PWR',mx-.018,.68,16)+T('10',mx+.04,.68,17)+T('50',mx+.1,.68,17)+T('100',mx+.165,.68,17)+T('W',mx+.215,.68,17)+`<path d="M${X(mx+.012)} ${Y(.53)}H${X(mx+mw)}" stroke-width="2.4"/></g>`;
+  for(let i=0;i<30;i++) h+=`<rect class="sg" id="t480-b${i}" x="${X(mx+.012+i*.00745)}" y="${Y(i%5?.41:.385)}" width="6" height="${i%5?21:26}" stroke="none"/>`;
+  const fy=ly+lh*.26, fh=lh*.40, fw=fh*.55, gap=fw*.36; let fx=lx+lw*.435;
+  for(let i=0;i<8;i++){ h+=digitSvg('t480-d'+i,fx,fy,fw,fh,9.5); fx+=fw+gap+(i===2||i===5?gap*.8:0); if(i===2||i===5) h+=`<circle class="sg" id="t480-dp${i}" cx="${(fx-gap*1.15).toFixed(1)}" cy="${(fy+fh).toFixed(1)}" r="5.5"/>`; }
+  const ic=[['ATT','att',.2,.16],['PRE','pre',.245,.16],['PROC','proc',.295,.16],['VOX','vox',.355,.16],['NB','nb',.405,.16],['AGC','agc',.46,.16],['F','agcf',.5,.16],['RIT','rit',.6,.16],['XIT','xit',.645,.16],['FINE','fine',.755,.16],['SPLIT','split',.885,.16],['1◂NR','nr1',.2,.93],['NR▸2','nr2',.25,.93],['BC','bc',.3,.93]];
+  for(const [t,k,x,y] of ic) h+=`<text class="sg" id="t480-i-${k}" x="${X(x)}" y="${Y(y)}" font-size="24" stroke="none">${t}</text>`;
+  h+=`<text class="sg" id="t480-mode" x="${X(.435)}" y="${Y(.93)}" font-size="50" letter-spacing="4" stroke="none">USB</text><text class="sg" id="t480-vfo" x="${X(.89)}" y="${Y(.5)}" font-size="28" stroke="none">VFO A</text>`;
+  h+=`<text class="sg" id="t480-sub" x="${X(.835)}" y="${Y(.93)}" font-size="44" text-anchor="end" letter-spacing="3" stroke="none"></text><text class="sg" id="t480-fn" x="${X(.335)}" y="${Y(.93)}" font-size="28" stroke="none"></text></g>`;
+  h+=`<path d="M${lx} ${ly}H${lx+lw*.62}L${lx+lw*.45} ${ly+lh}H${lx}Z" fill="#fff" opacity=".045" pointer-events="none"/>`;
+  h+=`<text x="${lx+4}" y="${ly-17}" fill="${MODEL}" font-size="35" font-weight="500" letter-spacing="3">TS-480</text><text x="${lx+lw}" y="${ly-20}" fill="${MODEL}" font-size="20" text-anchor="end" letter-spacing="1.2">HF/50MHz ALL MODE TRANSCEIVER</text>`;
+  // DNL / NR / FIL / BC island, small moulded lines
+  const dn=L.keys.find(k=>k.name==='DNL'), bc=L.keys.find(k=>k.name==='BC'), cx=u(dn.x+dn.w/2), cy=u((dn.y+bc.y+bc.h)/2);
+  const isl=`M${cx-34} ${cy-124}Q${cx} ${cy-140} ${cx+34} ${cy-124}Q${cx+72} ${cy-66} ${cx+122} ${cy-30}Q${cx+138} ${cy} ${cx+122} ${cy+30}Q${cx+72} ${cy+66} ${cx+34} ${cy+124}Q${cx} ${cy+140} ${cx-34} ${cy+124}Q${cx-72} ${cy+66} ${cx-122} ${cy+30}Q${cx-138} ${cy} ${cx-122} ${cy-30}Q${cx-72} ${cy-66} ${cx-34} ${cy-124}Z`;
+  h+=`<path d="${isl}" fill="#000" opacity=".22"/>`+seam(isl)+`<path d="M${cx+152} ${cy-62}V${cy-48}H${cx+134}M${cx+66} ${cy+84}H${cx+82}" fill="none" stroke="${FN}" stroke-width="2.6"/>`;
+  // a key cap: dark pit, translucent cap lit from above
+  const cap=(x,y,w,hh,r)=>`<rect x="${x-6}" y="${y-5}" width="${w+12}" height="${hh+12}" rx="${r+6}" fill="${PIT}"/><g class="cap"><rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${r}" fill="url(#t480-cap)"/><path d="M${x+r*.8} ${y+3.5}H${x+w-r*.8}" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".55"/>`;
+  // small moves so that neighbours don't touch (units)
+  const FIT={PF:[0,-9,0,-4],'ATT/PRE':[0,7,0,-6],AT:[0,4,0,-6],CL:[16,0,-34,0],XIT:[16,0,-34,0],RIT:[16,0,-34,0]};
+  for(const k of L.keys){ const f=FIT[k.name]||[0,0,0,0], x=u(k.x)+3+f[0],y=u(k.y)+2+f[1],w=u(k.w)-6+f[2],hh=u(k.h)-4+f[3],m=MAP[k.name], n=k.name.length, fs=Math.min(30,hh*.6,w/(n*.68+.55)), t=TILT[k.name]||0, oval=k.name==='FINE'||k.name==='SCAN';
+    h+=`<g class="key${m?'':' nomap'}" data-k="${m||'X-'+k.name}" role="button" aria-label="${esc(k.name)}" transform="rotate(${t} ${(x+w/2).toFixed(1)} ${(y+hh/2).toFixed(1)})"><title>${esc(k.name)}${m?'':' (not tied to a panel code yet)'}</title>`+cap(x,y,w,hh,hh*(oval?.5:.36))+
+      `<text x="${x+w/2}" y="${(y+hh/2+fs*.36).toFixed(1)}" font-size="${fs.toFixed(1)}" fill="${INK}" text-anchor="middle" font-weight="600">${esc(k.name)}</text></g></g>`; }
+  const LY={'ANT 1/2':-5,'M.IN':-8,'M▸VFO':-6,'M/V':-1,SPLIT:-6}, LX={'ANT 1/2':4,NAR:3,'CW.T':6};
+  for(const l of L.labels){ const w=['AF','SQL','MULTI','IF','SHIFT','TF-SET'].includes(l.t), tt=l.t==='4 DELAY'?'6 DELAY':l.t, z=l.t==='ANT 1/2'?16:LY[l.t]!=null?18:21, x=u(l.x)+(LX[l.t]||0), y=u(l.y)+(LY[l.t]??-3)+z*.35;
+    h+=`<text x="${x}" y="${y.toFixed(1)}" font-size="${z}" fill="${w?MODEL:FN}" text-anchor="middle" font-weight="600"${l.t==='ANT 1/2'?` transform="rotate(12 ${x} ${y})"`:''}>${esc(tt)}</text>`; }
+  for(const [x,y,w] of [[131,499,17],[1666,508,17]]) h+=`<path d="M${x-w} ${y}H${x+w}" stroke="${MODEL}" stroke-width="2.6"/><circle cx="${x}" cy="${y}" r="8.5" fill="none" stroke="${MODEL}" stroke-width="2.6"/><circle cx="${x}" cy="${y}" r="3.6" fill="${MODEL}"/>`;
   // power key and the band up/down keys
-  const pw=L.power; h+=`<g class="key" data-k="POWER" role="button" aria-label="Power"><title>Power (hold)</title><g class="cap"><circle cx="${u(pw.x)}" cy="${u(pw.y)}" r="${u(pw.r)}" fill="url(#t480-cap)" stroke="${RIM}" stroke-width="4"/>`+
-    `<path d="M${u(pw.x)-9} ${u(pw.y)-9}A14 14 0 1 0 ${u(pw.x)+9} ${u(pw.y)-9}M${u(pw.x)} ${u(pw.y)-18}V${u(pw.y)}" fill="none" stroke="${INK}" stroke-width="4.5" stroke-linecap="round"/></g></g>`;
+  const pw=L.power, px=u(pw.x), py=u(pw.y), pr=u(pw.r); h+=`<g class="key" data-k="POWER" role="button" aria-label="Power"><title>Power (hold)</title><circle cx="${px}" cy="${py+1}" r="${pr+7}" fill="${PIT}"/><g class="cap"><circle cx="${px}" cy="${py}" r="${pr}" fill="url(#t480-cap)"/>`+
+    `<path d="M${px-9} ${py-8}A13 13 0 1 0 ${px+9} ${py-8}M${px} ${py-17}V${py}" fill="none" stroke="${INK}" stroke-width="4.6" stroke-linecap="round"/></g></g>`;
   L.updown.forEach((b,i)=>{ const x=u(b.x),y=u(b.y),w=u(b.w),hh=u(b.h),mx=x+w/2,my=y+hh/2,d=i?-1:1;
-    h+=`<g class="key" data-k="${i?'UP':'DOWN'}" role="button" aria-label="Band ${i?'up':'down'}"><title>Band ${i?'up':'down'}</title><g class="cap"><rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="22" fill="url(#t480-cap)" stroke="${RIM}" stroke-width="4"/>`+
-      `<path d="M${mx-22} ${my-10*d}L${mx} ${my+10*d}L${mx+22} ${my-10*d}" fill="none" stroke="${INK}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g></g>`; });
-  // knobs: main dial, AF (inner) / SQL (outer), MULTI (inner) / IF SHIFT (outer), RIT/XIT
-  const knob=(id,o,i,ridges,title)=>{ const X=u(o.x),Y=u(o.y),R=u(o.r),r=u(i.r); let g=`<g class="knob" id="t480-${id}" data-knob="${id}"><title>${title}</title><circle cx="${X}" cy="${Y}" r="${R}" fill="url(#t480-knob)" stroke="${TRIMD}" stroke-width="4"/>`;
-    for(let k=0;k<ridges;k++){ const a=k/ridges*2*Math.PI; g+=`<path d="M${(X+Math.cos(a)*(R-10)).toFixed(1)} ${(Y+Math.sin(a)*(R-10)).toFixed(1)}L${(X+Math.cos(a)*R).toFixed(1)} ${(Y+Math.sin(a)*R).toFixed(1)}" stroke="${TRIM}" stroke-width="3" opacity=".55"/>`; }
-    g+=`<g class="rot"><circle cx="${X}" cy="${Y}" r="${r}" fill="url(#t480-knob)" stroke="${TRIM}" stroke-width="3"/><path d="M${X} ${Y-r+8}V${Y-r*.35}" stroke="${MARK}" stroke-width="6" stroke-linecap="round"/></g></g>`; return g; };
-  const K=L.knobs;
-  h+=knob('main',K.main[0],K.main[1],48,'Main dial: drag round or scroll');
-  h+=`<circle cx="${u(K.main[1].x)+90}" cy="${u(K.main[1].y)-80}" r="22" fill="${KEY}" stroke="${TRIMD}" stroke-width="2" opacity=".9"/>`;   // finger dimple
-  h+=knob('af',K.afsql[0],K.afsql[1],32,'AF (volume): drag or scroll. Outer ring SQL: not modelled');
-  h+=knob('multi',K.multi[0],K.multi[1],32,'MULTI/CH: drag or scroll the centre. Outer ring: IF SHIFT');
-  h+=knob('rit',K.rit[0],K.rit[1],28,'RIT/XIT knob: not tied to a panel code yet');
-  h+=`<circle id="t480-led" cx="${u(91.9)}" cy="${u(38.2)}" r="11" class="led"/>`;
+    h+=`<g class="key" data-k="${i?'UP':'DOWN'}" role="button" aria-label="Band ${i?'up':'down'}" transform="rotate(-4 ${mx} ${my})"><title>Band ${i?'up':'down'}</title>`+cap(x,y,w,hh,20)+
+      `<path d="M${mx-19} ${my-7*d}L${mx} ${my+7*d}L${mx+19} ${my-7*d}" fill="none" stroke="${INK}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g></g>`; });
+  // knobs: rubber ring with grip lobes, then the turning centre (.rot)
+  const K=L.knobs, shadow=(x,y,r)=>`<ellipse cx="${x+4}" cy="${y+13}" rx="${r+5}" ry="${r+3}" fill="#000" opacity=".6" filter="url(#t480-soft)"/>`;
+  { const X=u(K.main[0].x),Y=u(K.main[0].y),R=u(K.main[0].r),r=u(K.main[1].r); let w=''; const N=72;       // spun metal: thin wedges, bright where the light falls
+    for(let i=0;i<N;i++){ const a=i/N*2*Math.PI,b=(i+1.15)/N*2*Math.PI, s=Math.pow(Math.abs(Math.cos(a-.55)),7)*.85+Math.pow(Math.abs(Math.cos(a-2.05)),16)*.35, dark=Math.pow(Math.abs(Math.sin(a-.55)),3)*.5;
+      const d=`M${X} ${Y}L${(X+Math.sin(a)*r*.965).toFixed(1)} ${(Y-Math.cos(a)*r*.965).toFixed(1)}L${(X+Math.sin(b)*r*.965).toFixed(1)} ${(Y-Math.cos(b)*r*.965).toFixed(1)}Z`; w+=`<path d="${d}" fill="#fff" opacity="${(s*.75).toFixed(2)}"/><path d="${d}" fill="#000" opacity="${dark.toFixed(2)}"/>`; }
+    h+=`<g class="knob" id="t480-main" data-knob="main"><title>Main dial: drag round or scroll</title>${shadow(X,Y,R)}<path d="${lobes(X,Y,R,12,13)}" fill="url(#t480-rub)" stroke="#000" stroke-width="3"/><path d="${lobes(X,Y,R-13,12,9)}" fill="none" stroke="#fff" stroke-width="2" opacity=".13"/><circle cx="${X}" cy="${Y}" r="${r+7}" fill="#000"/><circle cx="${X}" cy="${Y}" r="${r}" fill="url(#t480-metal)"/><g pointer-events="none">${w}</g>`+
+      `<g class="rot"><circle cx="${X}" cy="${Y}" r="${r}" fill="#000" opacity="0"/><circle cx="${X}" cy="${Y-84}" r="60" fill="${TRIMD}"/><circle cx="${X}" cy="${Y-84}" r="60" fill="url(#t480-dimple)" stroke="#fff" stroke-opacity=".35" stroke-width="1.6"/></g></g>`; }
+  const knob=(id,o,i,title)=>{ const X=u(o.x),Y=u(o.y),R=u(o.r),r=u(i.r)+5; return `<g class="knob" id="t480-${id}" data-knob="${id}"><title>${title}</title>${shadow(X,Y,R)}<path d="${lobes(X,Y,R,8,9)}" fill="url(#t480-rub)" stroke="#000" stroke-width="3"/><path d="${lobes(X,Y,R-10,8,7)}" fill="none" stroke="#fff" stroke-width="1.8" opacity=".14"/>`+
+      `<path d="M${X} ${Y-R+4}V${Y-R+20}" stroke="${MARK}" stroke-width="4" opacity=".8"/><circle cx="${X}" cy="${Y+2}" r="${r+9}" fill="#000" opacity=".75"/><g class="rot"><path d="${lobes(X,Y,r+5,24,3.5)}" fill="url(#t480-rub)" stroke="#000" stroke-width="1.5"/><circle cx="${X}" cy="${Y}" r="${r-8}" fill="${CASED}" stroke="#fff" stroke-opacity=".16" stroke-width="1.6"/><path d="M${X} ${Y-r+2}V${Y-12}" stroke="${MARK}" stroke-width="5.5" stroke-linecap="round"/></g></g>`; };
+  h+=knob('af',K.afsql[0],K.afsql[1],'AF (volume): drag or scroll. Outer ring SQL: not modelled')+knob('multi',K.multi[0],K.multi[1],'MULTI/CH: drag or scroll the centre. Outer ring: IF SHIFT')+knob('rit',K.rit[0],K.rit[1],'RIT/XIT knob: not tied to a panel code yet');
+  h+=`<rect x="966" y="394" width="36" height="17" rx="8.5" fill="#000" transform="rotate(12 984 402)"/><rect id="t480-led" x="970" y="397" width="28" height="11" rx="5.5" class="led" transform="rotate(12 984 402)"/>`;
   box.innerHTML=THEME.attr(`<svg id="radio" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="'Helvetica Neue',Arial,'Liberation Sans',sans-serif" role="application" aria-label="TS-480 control panel"><defs>${defs}</defs>${h}</svg>`);
   svg=box.firstChild; wire(); }
 function wire(){ const pt=e=>{ const r=svg.getBoundingClientRect(); return [(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]; };
