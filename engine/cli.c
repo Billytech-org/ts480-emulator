@@ -1,5 +1,5 @@
 /* ts480emu - command driven front end.  usage: ts480emu ROM [-e eeprom.bin] < script
-   script: run SEC | press-power | pin PORT BIT V | adc MUX CH VAL | tx CH TEXT | txh CH HEX.. | peek ADDR N | poke ADDR HEX.. |
+   script: run SEC | key C V | dial N | knob N | display | press-power | pin PORT BIT V | adc MUX CH VAL | tx CH TEXT | txh CH HEX.. | peek ADDR N | poke ADDR HEX.. |
            latch N VAL | trace io|hpi|sci N | regs | irqs | save FILE | dsp N ADDR CNT | dspw N ADDR VAL | echo TEXT */
 #include "machine.h"
 #include <stdio.h>
@@ -36,5 +36,8 @@ int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,
     else if(!strcmp(c,"dsp")){ int n=atoi(A)-1; u32 x=H; int k=H; printf("DSP%d %04x:",n+1,x); while(k--)printf(" %04x",dspmem[n&1][x++&0xffff]); puts(""); }
     else if(!strcmp(c,"dspw")){ int n=atoi(A)-1; u32 x=H; dspmem[n&1][x&0xffff]=H; }
     else if(!strcmp(c,"watch")){ extern u32 watch_lo,watch_hi; extern int watch_n; watch_lo=H; watch_hi=watch_lo+H-1; watch_n=40; }
+    else if(!strcmp(c,"key")){ char*k=A; char*v=A; panel_key(*k,*v); }
+    else if(!strcmp(c,"dial")){ panel_dial(atoi(A)); } else if(!strcmp(c,"knob")){ panel_knob(atoi(A)); }
+    else if(!strcmp(c,"display")){ for(int i=32;i<128;i++) if(panel_field[i][0]){ printf("field %c:",i); for(int j=0;j<16&&panel_field[i][j];j++){ u8 x=panel_field[i][j]; if(x>=32&&x<127)putchar(x); else printf("<%02x>",x);} puts(""); } }
     else if(!strcmp(c,"echo")){ a=strtok(0,"\n"); puts(a?a:""); } else printf("? %s\n",c); }
   for(int i=0;i<4;i++)flushl(i); return bad; }

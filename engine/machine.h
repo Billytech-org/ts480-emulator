@@ -13,6 +13,9 @@ extern TxFn sci_tx, latch_cb; /* latch_cb(latch, new value) */
 extern void (*beep_cb)(void);              /* the firmware asked DSP1 for a beep */
 void board_defaults(void);                 /* idle levels of pins, analogue inputs and straps */
 int panel_len(const u8*msg);               /* payload bytes of a panel message, -1 = until 0D */
+extern u8 panel_field[128][16]; extern int panel_seq;   /* last payload per main->panel field id, count of messages */
+void panel_key(char cmd, char v);          /* panel stand-in: key cmd, v '1' press '0' release '3' held */
+void panel_dial(int steps); void panel_knob(int steps);
                        /* byte completed by the H8S */
 extern u8 pin_in[16];                      /* external level per port (1..G -> 1..16-1) */
 extern u16 adc_in[4][8];                   /* [mux ADC2:ADC1][channel] 10-bit */

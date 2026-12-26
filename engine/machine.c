@@ -15,9 +15,18 @@ u8 rom[0x40000], ram[0x4000], hiram[64]; u64 ext_hits; u32 ext_last; static u8 i
 u8 pin_in[16]; u16 adc_in[4][8]; u8 latch_out[5], latch_in[2]; u8 eeprom[16384]; int ee_dirty;
 u16 dspmem[2][65536]; int trace_io, trace_hpi; u64 irq_count[256]; TxFn sci_tx, latch_cb; void (*beep_cb)(void);
 int machine_stop; int hw_irq(void);
-/* payload length of a message to the panel CPU. A value may itself be 0D, so messages cannot be cut at the first 0D. -1: text, ends at 0D */
-int panel_len(const u8*m){ switch(m[0]){ case 0x10: case 0x11: return 0; case 0x3f: case 0x8f: return 4; case 0x3c: case 0x8c: case 0x3e: case 0x53: case 0x56: case 0x71: case 0x7a: case 0xc0: return 2; case 0x7f: return 8; case 0x3d: case 0x8d: return 9; case 0x62: return m[1]==0xff?1:8; case 0x78: return -1; }
-  return m[0]>=0x30?1:-1; }
+/* ---- panel link (SCI0, measured on V1.02-V1.07) ----
+   main -> panel: '<field><payload>' 0D. Seen so far the payload bytes of the binary fields ('?'..'L') all have bit 7 set, so 0D ends every message.
+   panel -> main: '<cmd><value>' 0D; XON 11 / XOFF 13 are flow control. cmd 'S' = main dial, 4 hex digits signed pulses; 'U' = second knob,
+   2 hex digits signed; '0'..'R','T'..'[' = keys and switches: value '1' press, '0' release (short-press function), '3' held (long-press function). */
+int panel_len(const u8*m){ (void)m; return -1; }
+u8 panel_field[128][16]; int panel_seq;
+static u8 pmsg[64]; static int pn;
+static void panel_take(u8 b){ if(b!=13){ if(pn<63)pmsg[pn++]=b; return; } if(pn&&pmsg[0]<128){ int n=pn-1; if(n>15)n=15; memset(panel_field[pmsg[0]],0,16); memcpy(panel_field[pmsg[0]],pmsg+1,n); panel_seq++; } pn=0; }
+static void panel_send(const char*s){ int n=strlen(s); u8 b[40]; if(n>38)n=38; memcpy(b,s,n); b[n]=13; sci_rx(0,b,n+1); }
+void panel_key(char k,char v){ char s[3]={k,v,0}; panel_send(s); }
+void panel_dial(int steps){ char s[8]; static const char*h="0123456789ABCDEF"; u16 v=(u16)steps; s[0]='S'; for(int i=0;i<4;i++)s[1+i]=h[v>>(12-4*i)&15]; s[5]=0; panel_send(s); }
+void panel_knob(int steps){ char s[4]; static const char*h="0123456789ABCDEF"; u8 v=(u8)steps; s[0]='U'; s[1]=h[v>>4]; s[2]=h[v&15]; s[3]=0; panel_send(s); }
 u8 io_get(u32 a){ return IO(a); }
 /* ---- ports ---- */
 static const u16 DRA[16]={0xff0f,0xff00,0xff01,0xff02,0,0xff04,0xff05,0xff06,0xff07,0xff08,0xff09,0xff0a,0xff0b,0xff0c,0xff0d,0xff0e};
@@ -63,7 +72,7 @@ static int framecyc(int c){ u8 m=IO(SCB[c]); return bitcyc(c)*(1+((m&0x40)?7:8)+
 void sci_rx(int c,const u8*p,int n){ while(n--){ int nh=(sci[c].h+1)&8191; if(nh==sci[c].t)return; hw_poke(); if(sci[c].h==sci[c].t&&sci[c].rxc<=0)sci[c].rxc=framecyc(c); sci[c].q[sci[c].h]=*p++; sci[c].h=nh; } }
 int sci_rx_pending(int c){ return (sci[c].h-sci[c].t)&8191; }
 static void sci_tick(int c,int dc){ u8 scr=IO(SCB[c]+2), *ssr=&IO(SCB[c]+4);
-  if(sci[c].busy){ sci[c].txc-=dc; if(sci[c].txc<=0){ sci[c].busy=0; if(sci_tx)sci_tx(c,sci[c].sh); if(*ssr&0x80)*ssr|=4; } }
+  if(sci[c].busy){ sci[c].txc-=dc; if(sci[c].txc<=0){ sci[c].busy=0; if(c==0)panel_take(sci[c].sh); if(sci_tx)sci_tx(c,sci[c].sh); if(*ssr&0x80)*ssr|=4; } }
   if(!sci[c].busy&&(scr&0x20)&&!(*ssr&0x80)){ sci[c].sh=IO(SCB[c]+3); sci[c].busy=1; sci[c].txc=framecyc(c); *ssr=(*ssr|0x80)&~4; }
   if(sci[c].h!=sci[c].t&&(scr&0x10)){ sci[c].rxc-=dc; if(sci[c].rxc<=0){ if(*ssr&0x40){ sci[c].rxc=bitcyc(c); }  /* model flow control: hold rather than overrun */
       else { IO(SCB[c]+5)=sci[c].q[sci[c].t]; sci[c].t=(sci[c].t+1)&8191; *ssr|=0x40; sci[c].rxc=framecyc(c); } } } }
