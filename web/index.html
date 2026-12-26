@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TS-480 emulator (test page)</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'">
+<style>body{font:15px system-ui,sans-serif;margin:1em;background:#222;color:#ddd} canvas{background:#9fb59a;image-rendering:pixelated;width:480px;height:144px;display:block;margin:.6em 0} button{margin:2px} #f{font:13px monospace;white-space:pre}</style></head>
+<body><h1>TS-480 emulator: engine test page</h1><p>Contains nothing from Kenwood. Give it your own TS-480 updater (.zip or .exe from Kenwood). The file stays on this computer: this page may not make network connections.</p>
+<p><input type="file" id="pick" aria-label="TS-480 updater file"> <label><input type="radio" name="m" value="SAT" checked> TS-480SAT (100 W, tuner)</label> <label><input type="radio" name="m" value="HX"> TS-480HX (200 W)</label> <span id="note"></span></p>
+<canvas id="lcd" width="160" height="48" title="Turn the mouse wheel here to tune"></canvas>
+<p><button data-k="DOWN">DOWN</button><button data-k="UP">UP</button><button data-k="MODE">MODE (provisional)</button> <button id="save">Save settings</button> <button id="max">Full speed</button> <span id="stat"></span></p>
+<p>Key letters (provisional, from the panel link): <span id="keys"></span></p><div id="f"></div>
+<script>/*FIRMWARE*/</script>
+<script id="src-worker" type="text/plain">/*WORKER*/</script>
+<script>
+const $=s=>document.querySelector(s),w=new Worker(URL.createObjectURL(new Blob([$('#src-worker').textContent],{type:'text/javascript'}))),ctx=$('#lcd').getContext('2d');
+let img=null,maxs=false;
+for(const c of '0123456789:;<=>?@ABCDEFGHIJKLMNOPQRTVWXYZ['){ const b=document.createElement('button'); b.textContent=c; b.dataset.k='K'+c; $('#keys').append(b); }
+const key=(k,down)=>w.postMessage({t:'key',k,down});
+document.addEventListener('pointerdown',e=>{ const k=e.target.dataset?.k; if(k){ key(k,true); const up=()=>{ key(k,false); removeEventListener('pointerup',up); }; addEventListener('pointerup',up); } });
+$('#lcd').addEventListener('wheel',e=>{ e.preventDefault(); w.postMessage({t:'encoder',steps:e.deltaY<0?20:-20}); },{passive:false});
+$('#pick').onchange=async()=>{ const f=$('#pick').files[0]; if(!f) return; try { img=await importUpdater(f); $('#note').textContent=`${img.model} V${img.version} (${img.kind})`; start(); } catch(e){ $('#note').textContent=e.message; } };
+for(const r of document.querySelectorAll('[name=m]')) r.onchange=()=>img&&start();
+function start(){ const m=document.querySelector('[name=m]:checked').value,s=localStorage.getItem('ts480-ee-'+m); w.postMessage({t:'load',image:img.image.buffer.slice(0),model:m,settings:s?Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer:undefined}); }
+$('#save').onclick=()=>w.postMessage({t:'save'}); $('#max').onclick=()=>{ maxs=!maxs; w.postMessage({t:'speed',max:maxs}); };
+w.onmessage=({data:d})=>{ if(d.t==='frame'){ const id=ctx.createImageData(d.w,d.h); for(let i=0;i<d.w*d.h;i++){ const on=d.bits[i>>3]>>(7-(i&7))&1; id.data.set(on?[20,30,20,255]:[159,181,154,255],i*4); } ctx.putImageData(id,0,0);
+    $('#f').textContent=Object.entries(d.fields).map(([k,v])=>k+' '+v.map(x=>x>=32&&x<127?String.fromCharCode(x):'<'+x.toString(16)+'>').join('')).join('\n'); }
+  else if(d.t==='stat') $('#stat').textContent=`${d.model} ${(d.ms/1000).toFixed(1)} s, speed ${d.speed?.toFixed(2)}x${d.off?' (off)':''}`;
+  else if(d.t==='saved'){ const m=document.querySelector('[name=m]:checked').value; let s=''; for(const b of d.settings) s+=String.fromCharCode(b); localStorage.setItem('ts480-ee-'+m,btoa(s)); $('#note').textContent='Settings saved in this browser.'; }
+  else if(d.t==='error') $('#note').textContent=d.text; };
+</script></body></html>

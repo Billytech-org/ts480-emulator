@@ -1,0 +1,41 @@
+// TS-480 engine worker. Page/engine contract (same for every radio of the site):
+// in : {t:'load', image, settings?, model?:'SAT'|'HX'}, {t:'key', k, down}, {t:'encoder', steps}, {t:'knob', steps}, {t:'volume', v}, {t:'ptt', down}, {t:'power', down},
+//      {t:'rx', pcm}, {t:'mic', pcm}, {t:'pause'}, {t:'resume'}, {t:'save'}, {t:'speed', max}, {t:'cat', bytes}
+// out: {t:'ready', model, version}, {t:'frame', w, h, bits, fields}, {t:'stat', ...}, {t:'saved', settings}, {t:'cat', bytes}, {t:'error', text}
+// No network, no SharedArrayBuffer. The firmware and settings arrive from the page; nothing leaves this worker except to the page.
+const WASM='/*WASM*/';
+// panel key letters (panel -> main command letters, measured). Names are provisional until each letter is tied to a key on the real panel.
+const KEYS={UP:'P',DOWN:'Q',MODE:'F',MIC_DOWN:'T'}; for(const c of '0123456789:;<=>?@ABCDEFGHIJKLMNOPQRTVWXYZ[') KEYS['K'+c]=c;
+let E,mem,timer=0,last=0,debt=0,paused=false,max=false,off=false,seq=-1,sp=0,held={},vol=100,model='SAT';
+const send=(m,tr)=>postMessage(m,tr||[]);
+function drain(){ const n=E.e_nout(); if(!n) return; const o=E.e_out(),m=new Uint8Array(E.memory.buffer,o,n),c=[]; for(let i=0;i<n;i+=2) if(m[i]===1) c.push(m[i+1]); if(c.length) send({t:'cat',bytes:Uint8Array.from(c)}); }
+function fields(){ const m=new Uint8Array(E.memory.buffer,E.e_fields(),128*16),f={}; for(let i=32;i<128;i++){ if(!m[i*16]) continue; let s=[]; for(let j=0;j<16&&m[i*16+j];j++) s.push(m[i*16+j]); f[String.fromCharCode(i)]=s; } return f; }
+// a plain 1-bit picture of the display for pages without their own LCD drawing: main frequency in 7-segment digits, the 8-character field under it
+const SEG={'0':63,'1':6,'2':91,'3':79,'4':102,'5':109,'6':125,'7':7,'8':127,'9':111,'-':64,' ':0};
+function frame(f){ const w=160,h=48,bits=new Uint8Array(w*h/8),px=(x,y)=>{ if(x>=0&&x<w&&y>=0&&y<h) bits[(y*w+x)>>3]|=128>>(x&7); };
+  const digit=(ch,x,y,s)=>{ const g=SEG[ch]??64; const H=(yy)=>{ for(let i=1;i<s;i++) px(x+i,yy); }, V=(xx,y0)=>{ for(let i=1;i<s;i++) px(xx,y0+i); };
+    if(g&1)H(y); if(g&2)V(x+s,y); if(g&4)V(x+s,y+s); if(g&8)H(y+2*s); if(g&16)V(x,y+s); if(g&32)V(x,y); if(g&64)H(y+s); };
+  const fq=String.fromCharCode(...(f[';']||[])).padStart(8,' '); [...fq].forEach((c,i)=>{ const x=6+i*18+(i>2?4:0)+(i>5?4:0); digit(c,x,4,12); }); px(6+3*18-1,28); px(6+6*18+3,28);
+  const sub=String.fromCharCode(...(f['<']||[])); [...sub].forEach((c,i)=>digit(c,40+i*9,34,6)); return {w,h,bits}; }
+function tick(){ if(paused||off) return; const t=performance.now(); debt=Math.min(debt+(t-last),120); last=t; const t0=t; let ms=0;
+  while((max||debt>=5)&&performance.now()-t0<(max?40:30)){ E.e_run(5000); drain(); debt=Math.max(0,debt-5); ms+=5; for(const k in held){ if(!held[k].long&&E.e_ms()-held[k].at>=1000){ held[k].long=1; E.e_key(KEYS[k].charCodeAt(0),51); } } }
+  const d=performance.now()-t0; if(ms&&d>.2) sp=sp?sp*.9+ms/d*.1:ms/d;
+  const s=E.e_seq(); if(s!==seq){ seq=s; const f=fields(),fr=frame(f); send({t:'frame',...fr,fields:f},[fr.bits.buffer]); }
+  if(E.e_dirty()) dirty=true; send({t:'stat',speed:sp,ms:E.e_ms(),off,model,bad:E.e_bad(),dirty}); dirty=false; }
+let dirty=false;
+onmessage=async({data:d})=>{ try { switch(d.t){
+  case 'load': { clearInterval(timer); const bin=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0)),m=await WebAssembly.compile(bin),imp={}; for(const i of WebAssembly.Module.imports(m)) (imp[i.module]??={})[i.name]=()=>0;
+    E=(await WebAssembly.instantiate(m,imp)).exports; E._initialize?.(); const img=new Uint8Array(d.image); if(img.length!==0x40000) throw Error('The firmware image must be 256 KB.');
+    model=d.model==='HX'?'HX':'SAT'; new Uint8Array(E.memory.buffer).set(img,E.e_rom()); const ee=new Uint8Array(E.memory.buffer,E.e_ee(),16384); ee.fill(255); if(d.settings) ee.set(new Uint8Array(d.settings).subarray(0,8192));
+    E.e_reset(model==='HX'?1:0); E.e_run(1000000); drain(); seq=-1; held={}; off=false; paused=false; last=performance.now(); debt=0; timer=setInterval(tick,16); send({t:'ready',model}); break; }
+  case 'key': { const c=KEYS[d.k]||(d.k&&d.k.length===1?d.k:null); if(!c||!E) break; if(d.down){ held[d.k]={at:E.e_ms(),long:0}; E.e_key(c.charCodeAt(0),49); } else { delete held[d.k]; E.e_key(c.charCodeAt(0),48); } break; }
+  case 'encoder': if(E) E.e_dial(d.steps|0); break;
+  case 'knob': if(E) E.e_knob(d.steps|0); break;
+  case 'volume': vol=d.v; break;                       // no audio yet: the DSP is a stand-in
+  case 'ptt': case 'rx': case 'mic': break;            // not modelled yet (no DSP), accepted so a page can send them
+  case 'power': if(d.down&&E){ off=!off; send({t:'stat',off,model}); } break;
+  case 'pause': paused=true; break; case 'resume': paused=false; last=performance.now(); break;
+  case 'speed': max=!!d.max; break;
+  case 'cat': if(E) for(const b of d.bytes) E.e_rx(1,b); break;
+  case 'save': if(E) send({t:'saved',settings:new Uint8Array(E.memory.buffer,E.e_ee(),8192).slice()}); break;
+} } catch(e){ send({t:'error',text:String(e&&e.message||e)}); } };

@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Browser test of dist/ts480-emulator-test.html from file:// with the user's own updater: import, boot, keys, dial, CAT, save, no network.
+   usage: tests/web_test.py UPDATER [...]      (run build.py first)"""
+import os, sys, pathlib
+from playwright.sync_api import sync_playwright
+page_file = pathlib.Path(__file__).resolve().parent.parent / 'dist' / 'ts480-emulator-test.html'
+bad = 0
+def check(name, ok, info=''):
+    global bad; bad += not ok; print('PASS' if ok else 'FAIL', name, info)
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox'])
+    for up in sys.argv[1:]:
+        pg = b.new_page(); net = []
+        pg.on('request', lambda r: net.append(r.url) if not r.url.startswith(('file:', 'blob:', 'data:')) else None)
+        pg.goto(page_file.as_uri())
+        pg.evaluate("""()=>{ window.F={}; window.CAT=''; w.addEventListener('message',({data:d})=>{ if(d.t==='frame') window.F=d.fields; if(d.t==='cat') window.CAT+=String.fromCharCode(...d.bytes); if(d.t==='saved') window.SAVED=d.settings.length; }); }""")
+        pg.set_input_files('#pick', up)
+        fq = lambda: pg.evaluate("()=>String.fromCharCode(...(F[';']||[]))")
+        pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[]))==='1400000'", timeout=30000)
+        check(os.path.basename(up) + ' boot', True, pg.inner_text('#note'))
+        pg.dispatch_event('[data-k=UP]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('[data-k=UP]', 'pointerup')
+        try: pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[]))==='1806800'", timeout=10000); check('UP key', True)
+        except Exception: check('UP key', False, fq())
+        pg.evaluate("()=>w.postMessage({t:'encoder',steps:200})")
+        try: pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[]))==='1806900'", timeout=10000); check('dial +200', True)
+        except Exception: check('dial +200', False, fq())
+        pg.evaluate("()=>w.postMessage({t:'cat',bytes:[...'ID;PC;'].map(c=>c.charCodeAt(0))})"); pg.wait_for_timeout(1500)
+        c = pg.evaluate('CAT'); check('CAT SAT', c == 'ID020;PC100;', c)
+        pg.check('[name=m][value=HX]'); pg.wait_for_timeout(500)
+        pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[]))==='1400000'", timeout=30000)
+        pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'PC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1500)
+        c = pg.evaluate('CAT'); check('CAT HX', c == 'PC200;', c)
+        pg.click('#save'); pg.wait_for_timeout(500); check('save', pg.evaluate('window.SAVED') == 8192 and pg.evaluate("!!localStorage.getItem('ts480-ee-HX')"))
+        st = pg.inner_text('#stat'); check('speed shown', 'speed' in st, st)
+        check('no network', not net, str(net)); pg.close()
+    b.close()
+sys.exit(1 if bad or not sys.argv[1:] else 0)
