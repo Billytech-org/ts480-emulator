@@ -50,7 +50,12 @@ void set_pin(int port,int bit,int v){ hw_poke(); int o=pin_in[port]>>bit&1; if(v
    and 0x1F0C-11 (50 MHz), 3 points each (low, S9, top) on the 8-bit meter A/D (mux 0 ch 6 >> 2). Kenwood's defaults leave them 0xFF (set at the factory),
    which pins the meter; while a byte reads 0xFF we answer these points, as an adjusted radio would. */
 static const u8 sm_adj[6]={40,128,230,40,128,230};
-static u8 ee_get(u16 a){ u8 v=eeprom[a]; if(v==0xff&&a>=0x1f03&&a<=0x1f11&&!(a>=0x1f09&&a<=0x1f0b)) v=sm_adj[a>=0x1f0c?a-0x1f0c:a-0x1f03]; return v; }
+/* Power-meter adjustment stand-in (ours): the transmit meter table H'FFF1EA (and H'FFF1C0/H'FFF214) is built at 0x12A72-0x12D70 from adjustment words at
+   H'FFE5AE+0x54/0x56/0x58 (and +0x60/0x62) = EEPROM 0x1F54-0x1F63 (big-endian), 0xFFFF when not adjusted. While a word reads 0xFFFF we answer points on the 10-bit
+   forward-power A/D (VSFM, H'FFF180): 0x54 = 800 (full power), 0x56 = 566 (half power), 0x58 = 253 (a tenth), A/D taken as proportional to the RF voltage. */
+static const u8 pw_adj[16]={0x03,0x20, 0x02,0x36, 0x00,0xfd, 0xff,0xff, 0xff,0xff, 0xff,0xff, 0x03,0x20, 0x00,0xfd};
+static u8 ee_get(u16 a){ u8 v=eeprom[a]; if(v==0xff&&a>=0x1f03&&a<=0x1f11&&!(a>=0x1f09&&a<=0x1f0b)) v=sm_adj[a>=0x1f0c?a-0x1f0c:a-0x1f03];
+  if(a>=0x1f54&&a<=0x1f63&&eeprom[a&~1]==0xff&&eeprom[a|1]==0xff) v=pw_adj[a-0x1f54]; return v; }
 static struct { int cs,sck,bits,phase,cmd,wel; u16 addr; u8 sh,out; } ee;
 static void ee_byte(u8 b){ if(ee.phase==0){ ee.cmd=b; ee.phase=1; if(b==6)ee.wel=1; if(b==4)ee.wel=0; if(b==5)ee.out=ee.wel<<1; }
   else if(ee.cmd==2||ee.cmd==3){ if(ee.phase==1){ee.addr=b<<8;ee.phase=2;} else if(ee.phase==2){ee.addr=(ee.addr|b)&(EESZ-1);ee.phase=3; if(ee.cmd==3)ee.out=ee_get(ee.addr);}
@@ -80,11 +85,16 @@ static void dma_word(int ch,u16 v_in,u16 *v_out){ u16 *r=&dma_reg[ch*5]; u16 n=r
 /* S-meter voltage stand-in: on the radio the meter A/D (main CPU mux 0 channel 6, measured) reads an analogue level from the IF; here it follows the level of the
    receive input (codec word 0): envelope 2 ms attack, 100 ms release, in dB full scale -> 8-bit points of the adjustment stand-in above:
    -88 dBFS = 40 (S1 point), -40 dBFS = 128 (S9), +20 dBFS = 230 (top, beyond full scale), linear in dB between; set_meter_db() overrides it (<-200: follow input). */
-static double m_env; double meter_db_set=-999;
+static double m_env, p_env; double meter_db_set=-999;
 static void meter_feed(s16 x){ double a=x<0?-(double)x:x; m_env+= (a>m_env? .04:.00083)*(a-m_env);
   double db=meter_db_set>-200?meter_db_set:20*log10(m_env/32768+1e-9), v;
   if(db<-96) v=0; else if(db<-88) v=(db+96)*5; else if(db<-40) v=40+(db+88)*88/48; else v=128+(db+40)*102/60; if(v>255)v=255;
-  adc_in[0][6]=(u16)(v*4+.5); }
+  adc_in[0][6]=(u16)(v*4+.5);
+  /* forward power (VSFM, A/D ch 2 = H'FFF180, measured) and reflected (VSRM, ch 3): ours. Receive: 0. Transmit (firmware flag H'FFF6BB): in LSB/USB (mode byte
+     at the pointer in H'FFDF6E = 1/2, CAT numbering; the firmware tests it for 3/7 = CW) the RF voltage follows the DSP's modulation output (envelope 1 ms attack, 50 ms release; 5500 peak = full power, A/D 800); in the other modes
+     the carrier is steady at full power (CW, FM, AM carrier, FSK). Reflected = 0 (a perfect antenna). */
+  if(rd8(0xfff6bb)){ u8 md=rd8((u32)rd16(0xffdf6e)<<16|rd16(0xffdf70)); double t=dsp_out[0]<0?-(double)dsp_out[0]:dsp_out[0]; p_env+=(t>p_env?.08:.0017)*(t-p_env);
+    double f=(md==1||md==2)?p_env/5500*800:md==5?400:800;   /* AM: carrier at a quarter power */ if(f>1023)f=1023; adc_in[0][2]=(u16)f; } else { p_env=0; adc_in[0][2]=0; } adc_in[0][3]=0; }
 static void dsp_frame(void){ u16 prec=c54.mem[0x54]; dsp_frames++; if(dsp_frame_cb) dsp_frame_cb(); meter_feed(dsp_rx[0]);
   for(int w=0;w<2;w++){ if(prec&0x10) dma_word(4,(u16)dsp_rx[w],0); if(prec&0x20){ u16 o; dma_word(5,0,&o); dsp_out[w]=(s16)o; } }
   if(prec&0x30) dsp_idle=0; }

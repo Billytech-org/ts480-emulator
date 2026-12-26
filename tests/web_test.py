@@ -42,6 +42,8 @@ with sync_playwright() as p:
         # transmit audio (measured path): mic tone -> codec word 1 -> Kenwood's DSP program (MIC line high) -> modulation audio out
         pg.evaluate("()=>{ TXQ.n=0; TXQ.ss=0; }"); pg.wait_for_timeout(2500); tq = pg.evaluate("()=>[TXQ.n, Math.sqrt(TXQ.ss/Math.max(1,TXQ.n))]")
         check('transmit audio from the mic (SAT, USB)', tq[0] > 3000 and tq[1] > 1000, 'samples %d rms %.0f' % tuple(tq))
+        pb = pg.evaluate("()=>document.querySelectorAll('#radio [id^=t480-b].on').length"); pm = pg.evaluate("()=>String.fromCharCode(...(F['=']||[]))")
+        check('power meter in transmit (SSB follows the mic)', pb >= 8, 'bars %d field = %s' % (pb, pm))
         pg.dispatch_event('#ptt', 'pointerup'); pg.select_option('#mic', '0')
         try: pg.wait_for_function("()=>window.ST&&!ST.tx", timeout=8000)
         except Exception: pass
