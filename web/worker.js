@@ -1,6 +1,6 @@
 // TS-480 engine worker. Page/engine contract (same for every radio of the site):
 // in : {t:'pot', k:'IFSHIFT', v:0..1023}, {t:'load', image, settings?, model?:'SAT'|'HX', dsp?:false (stand-in DSP, no sound)}, {t:'key', k, down}, {t:'encoder', steps}, {t:'knob', steps}, {t:'volume', v}, {t:'ptt', down}, {t:'power', down},
-//      {t:'rx', pcm}, {t:'mic', pcm}, {t:'pause'}, {t:'resume'}, {t:'save'}, {t:'speed', max}, {t:'cat', bytes}
+//      {t:'rx', pcm}, {t:'iq', iq, sb}, {t:'mic', pcm}, {t:'pause'}, {t:'resume'}, {t:'save'}, {t:'speed', max}, {t:'cat', bytes}
 // out: {t:'ready', model, dsp}, {t:'audio', rate:12000, pcm}, {t:'frame', w, h, bits, fields}, {t:'stat', ...}, {t:'saved', settings}, {t:'cat', bytes}, {t:'error', text}
 // No network, no SharedArrayBuffer. The firmware and settings arrive from the page; nothing leaves this worker except to the page.
 const WASM='/*WASM*/';
@@ -31,6 +31,13 @@ function audio(){ const n=E.e_naout(); if(!n) return; const a=new Int16Array(E.m
 // receiver input from the page: 48 kHz mono -> 12 kHz (mean of 4) into the codec's receive word 0
 function rxIn(pcm){ if(!E||!dspOn) return; const st=new Int16Array(E.memory.buffer,E.e_ain(),4096); let k=0;
   for(let i=0;i<pcm.length;i++){ rxAcc+=pcm[i]; if(++rxRes===4){ st[k++]=rxAcc/4; rxAcc=0; rxRes=0; if(k===4096){ E.e_ain_push(k); k=0; } } } if(k) E.e_ain_push(k); }
+// IQ input (ours): the radio's DSP takes an audio-band signal (codec word 0, measured), so a baseband I/Q stream is turned into one sideband of audio first by the
+// phasing method: Hilbert transform of Q (63-tap windowed FIR) + I delayed by 31 samples; usb = I - H(Q), lsb = I + H(Q). Scale: Float32 1.0 = full scale.
+const HT=(()=>{ const n=63,h=new Float32Array(n); for(let k=0;k<n;k++){ const m=k-31; h[k]=m%2?2/(Math.PI*m)*(0.54-0.46*Math.cos(2*Math.PI*k/(n-1))):0; } return h; })();
+const iqH={i:new Float32Array(63),q:new Float32Array(63),p:0};
+function iqToAudio(iq,sb){ const f=iq instanceof Float32Array?32767:1,n=iq.length>>1,o=new Int16Array(n),sg=sb==='lsb'?1:-1;
+  for(let j=0;j<n;j++){ iqH.p=(iqH.p+1)%63; iqH.i[iqH.p]=iq[2*j]*f; iqH.q[iqH.p]=iq[2*j+1]*f; let y=0; for(let k=0;k<63;k++) y+=HT[k]*iqH.q[(iqH.p-k+63)%63];
+    const v=iqH.i[(iqH.p-31+63)%63]+sg*y; o[j]=v>32767?32767:v<-32768?-32768:v; } return o; }
 onmessage=async({data:d})=>{ try { switch(d.t){
   case 'load': { clearInterval(timer); const bin=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0)),m=await WebAssembly.compile(bin),imp={}; for(const i of WebAssembly.Module.imports(m)) (imp[i.module]??={})[i.name]=()=>0;
     E=(await WebAssembly.instantiate(m,imp)).exports; E._initialize?.(); const img=new Uint8Array(d.image); if(img.length!==0x40000) throw Error('The firmware image must be 256 KB.');
@@ -42,6 +49,7 @@ onmessage=async({data:d})=>{ try { switch(d.t){
   case 'pot': if(E&&POTS[d.k]) E.e_pot(POTS[d.k].charCodeAt(0),Math.max(0,Math.min(1023,d.v|0))); break;   // {t:'pot', k:'IFSHIFT', v:0..1023}, 512 = centre
   case 'volume': vol=d.v; break;
   case 'rx': rxIn(d.pcm); break;
+  case 'iq': rxIn(iqToAudio(d.iq,d.sb)); break;     // {t:'iq', iq:Float32Array|Int16Array I,Q,I,Q.. 48 kHz, sb:'usb'|'lsb'}
   case 'ptt': case 'mic': break;                       // transmit not modelled yet, accepted so a page can send them
   case 'power': if(d.down&&E){ off=!off; send({t:'stat',off,model}); } break;
   case 'pause': paused=true; break; case 'resume': paused=false; last=performance.now(); break;

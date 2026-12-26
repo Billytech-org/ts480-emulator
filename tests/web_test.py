@@ -51,6 +51,13 @@ with sync_playwright() as p:
         check('S-meter follows the signal', b1 >= 5 and b0 == 0, 'bars with tone %d (field = %s), after %d' % (b1, m1, b0))
         check('audio quiet without signal', a0[0] > 6000 and a0[1] < 100, 'samples %d rms %.0f' % tuple(a0))
         check('audio: practice tone heard', a1[0] > 9000 and a1[1] > 1000, 'samples %d rms %.0f' % tuple(a1))
+        # IQ input: +1 kHz complex tone at 48 kHz becomes USB audio (phasing in the worker) and is heard through the DSP; its image (-1 kHz) is suppressed
+        def iq_rms(f):
+            pg.evaluate("f=>{ window.IQT=setInterval(()=>{ const n=2400,b=new Float32Array(2*n); for(let i=0;i<n;i++){ IQP=(window.IQP||0)+2*Math.PI*f/48000; b[2*i]=.2*Math.cos(IQP); b[2*i+1]=.2*Math.sin(IQP); } w.postMessage({t:'iq',iq:b,sb:'usb'},[b.buffer]); },50); }", f)
+            pg.wait_for_timeout(1500); pg.evaluate("()=>{ AUD.n=0; AUD.ss=0; }"); pg.wait_for_timeout(2500)
+            r = pg.evaluate("()=>{ clearInterval(IQT); return Math.sqrt(AUD.ss/Math.max(1,AUD.n)); }"); pg.wait_for_timeout(1500); return r
+        q1, q2 = iq_rms(1000), iq_rms(-1000)
+        check('IQ input (USB)', q1 > 1000 and q2 < q1 / 5, 'rms +1 kHz %.0f, -1 kHz %.0f' % (q1, q2))
         st = pg.inner_text('#stat'); print('     ', st)
         # the drawn panel: MODE key on the face changes the mode field; theme switch stays live; no SVG id clashes with the page
         m0 = pg.evaluate("()=>String.fromCharCode(...(F['9']||[]))")
