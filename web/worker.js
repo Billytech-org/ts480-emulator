@@ -5,7 +5,7 @@
 // No network, no SharedArrayBuffer. The firmware and settings arrive from the page; nothing leaves this worker except to the page.
 const WASM='/*WASM*/';
 // panel key letters (panel -> main command letters, measured). Names are provisional until each letter is tied to a key on the real panel.
-const KEYS={UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MV:'G',PWR:'7',MIC:'8',KEY:'9',DNL:'@',AT:'3',FIL:'B',MTR:'=',ENT:'?',CH1:'4',CH2:'5',CH3:'6',SCAN:'E',QMI:'K',MHZ:'H',QMR:'L',CL:'M',PF:'R'};   // PF = 'R': provisional (posts key event 46, no display change: fits PF = VOICE1 without the VGS-1 option)
+const KEYS={UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MENU:'G',PWR:'7',MIC:'8',KEY:'9',DNL:'@',AT:'3',FIL:'B',MTR:'=',ENT:'?',CH1:'4',CH2:'5',CH3:'6',SCAN:'E',QMI:'K',MHZ:'H',QMR:'L',CL:'M',PF:'1'};   // PF = '1' (handler reads the panel-PF setting 0x30, default 61 = VOICE1); MENU = 'G' (event 0x15 = menu mode); M/V = long A/B (J), SPLIT = long A=B (I)
 // each name above was matched in the emulator to the display bit that the equivalent CAT command sets (docs: TS-480 FINDINGS); not checked on a real panel for(let i=48;i<92;i++){ const c=String.fromCharCode(i); if(c!=='S'&&c!=='U') KEYS['K'+c]=c; }   // '0'..'[' except S, U (the knobs)
 const POTS={IFSHIFT:'X'};   // panel potentiometers: letter + 4 hex digits (measured: X = IF SHIFT, +-1100 Hz)
 let dspOn=true,rxRes=0,rxAcc=0,E,mem,timer=0,last=0,debt=0,paused=false,max=false,off=false,seq=-1,sp=0,held={},vol=100,model='SAT';

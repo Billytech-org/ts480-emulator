@@ -104,6 +104,16 @@ with sync_playwright() as p:
         except Exception: pass
         e = pg.evaluate("()=>String.fromCharCode(...(F[';']||[]))"); check('face ENT + CH1 digit entry', e.startswith('1-'), e)
         pg.dispatch_event('#radio [data-k=MTR]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=MTR]', 'pointerup'); pg.wait_for_timeout(500)
+        # MENU on the face (panel letter 'G', event 0x15): menu number in field ':', MENU again leaves it
+        def tap(k): pg.dispatch_event('#radio [data-k=%s]' % k, 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=%s]' % k, 'pointerup'); pg.wait_for_timeout(600)
+        tap('MENU')
+        try: pg.wait_for_function("()=>/^\\d\\d$/.test(String.fromCharCode(...(F[':']||[])))", timeout=8000)
+        except Exception: pass
+        m_in = pg.evaluate("()=>String.fromCharCode(...(F[':']||[]))"); tap('MENU')
+        try: pg.wait_for_function("()=>!/^\\d\\d$/.test(String.fromCharCode(...(F[':']||[])))", timeout=8000)
+        except Exception: pass
+        m_out = pg.evaluate("()=>String.fromCharCode(...(F[':']||[]))")
+        check('face MENU key (in and out)', m_in.isdigit() and len(m_in) == 2 and not m_out.strip().isdigit(), repr(m_in) + '->' + repr(m_out))
         ok = True
         for t in ['radio', 'franken', 'franken-real', 'night', 'olive', 'sand', 'arctic', 'hiviz']:
             pg.select_option('#theme', t); ok &= pg.evaluate("t=>document.body.dataset.theme===t", t)

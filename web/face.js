@@ -4,7 +4,7 @@
 const FACE=(()=>{
 const V=THEME.v, L=LAYOUT, u=x=>Math.round(x*100)/10;   // mm -> units
 // panel key -> engine key name (worker KEYS). Keys without an entry are drawn but not yet tied to a panel letter (FINDINGS: P4).
-const MAP={'ATT/PRE':'ATT_PRE','NB/T':'NB',PROC:'PROC',VOX:'VOX',FINE:'FINE',AGC:'AGC',NR:'NR',BC:'BC','A/B':'AB','A=B':'SPLIT',RIT:'RIT',XIT:'XIT',MODE:'MODE',PWR:'PWR',MIC:'MIC',KEY:'KEY',DNL:'DNL',AT:'AT',FIL:'FIL',MTR:'MTR',ENT:'ENT',CH1:'CH1',CH2:'CH2',CH3:'CH3',SCAN:'SCAN',QMI:'QMI',MHz:'MHZ',QMR:'QMR',CL:'CL',PF:'PF'};
+const MAP={'ATT/PRE':'ATT_PRE','NB/T':'NB',PROC:'PROC',VOX:'VOX',FINE:'FINE',AGC:'AGC',NR:'NR',BC:'BC','A/B':'AB','A=B':'SPLIT',RIT:'RIT',XIT:'XIT',MODE:'MODE',PWR:'PWR',MIC:'MIC',KEY:'KEY',DNL:'DNL',AT:'AT',FIL:'FIL',MTR:'MTR',ENT:'ENT',CH1:'CH1',CH2:'CH2',CH3:'CH3',SCAN:'SCAN',QMI:'QMI',MHz:'MHZ',QMR:'QMR',CL:'CL',PF:'PF',MENU:'MENU'};
 const W=u(L.outline_mm[0]), H=u(L.outline_mm[1]);
 let post=()=>{}, svg=null, vol=100;
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
