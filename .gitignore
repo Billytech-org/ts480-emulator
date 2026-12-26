@@ -14,3 +14,4 @@
 *.o
 __pycache__/
 /windows/build/
+/engine/dsp_run

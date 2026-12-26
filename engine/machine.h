@@ -25,6 +25,7 @@ extern u8 eeprom[16384]; extern int ee_dirty;
 extern u16 dspmem[2][65536];
 extern u8 ram[0x4000], hiram[64];
 extern int trace_io, trace_hpi;
+extern int real_dsp, dsp_on;              /* run the firmware's own DSP program (work in progress) */
 extern u64 irq_count[256];
 int dsp2_load_tables(const char*fn);
 void set_pin(int port, int bit, int v);
