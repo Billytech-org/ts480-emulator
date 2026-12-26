@@ -10,7 +10,7 @@ static double now(void){ return (double)cpu.cyc/CLK; }
 void illegal(u32 pc,u16 op){ printf("[%.6f] ILLEGAL %04x at %06x\n",now(),op,pc); bad=machine_stop=1; }
 static u8 line[4][512]; static int ln[4];
 static void flushl(int c){ if(!ln[c])return; printf("[%.6f] SCI%d>",now(),c); for(int i=0;i<ln[c];i++)printf(" %02x",line[c][i]); printf("  |"); for(int i=0;i<ln[c];i++)putchar(line[c][i]>=32&&line[c][i]<127?line[c][i]:'.'); puts("|"); ln[c]=0; }
-static void tx(int c,u8 b){ if(!(tsci>>c&1))return; line[c][ln[c]++]=b; if(c==0&&b==13){ int n=panel_len(line[0]); if(n>=0&&ln[0]<n+2)return; } if(b==13||(c>=2&&b==';')||ln[c]>=500)flushl(c); }
+static void tx(int c,u8 b){ if(!(tsci>>c&1))return; line[c][ln[c]++]=b; if(c==0&&b==13){ int n=panel_len(line[0]); if(n>=0&&ln[0]<n+2)return; } if(b==13||(c>=1&&b==';')||ln[c]>=500)flushl(c); }
 static void run(double s){ if(!bad)machine_run(cpu.cyc+(u64)(s*CLK)); }
 int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,f)!=0x40000){fprintf(stderr,"rom?\n");return 1;} fclose(f); memset(eeprom,0xff,sizeof eeprom);
   for(int i=2;i<ac;i++) if(!strcmp(av[i],"-hx"))board_hx=1;
