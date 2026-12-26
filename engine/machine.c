@@ -1,6 +1,7 @@
 /* H8S/2338 on-chip peripherals + TS-480 board (TX-RX unit X57). Started from the TS-2000 model (H8S/2633); differences are being measured.  Everything here is derived from the
    published pin tables and from how the firmware uses the registers. */
 #include "machine.h"
+#include <math.h>
 #include "c54x.h"
 #include <string.h>
 #ifndef TS480_WEB
@@ -41,10 +42,15 @@ void set_pin(int port,int bit,int v){ hw_poke(); int o=pin_in[port]>>bit&1; if(v
   if(port==P1&&bit==4)irq_edge(0,o,v); if(port==PF&&bit==3)irq_edge(3,o,v); if(port==P3&&bit==2)irq_edge(4,o,v); if(port==P3&&bit==5)irq_edge(5,o,v); (void)irqflag_lvl; }
 /* ---- EEPROM AT25640 (8 KB SPI, IC202): CS=P1.5 (EEN, low=selected) SCK=P1.3 (ECK) SI=P1.2 (ESI) SO=P1.4 (EDA). Bit-banged by the firmware. ---- */
 #define EESZ 8192
+/* S-meter adjustment stand-in (our own numbers, not a radio's): the firmware builds its S-meter tables from adjustment bytes at EEPROM 0x1F03-08 (HF)
+   and 0x1F0C-11 (50 MHz), 3 points each (low, S9, top) on the 8-bit meter A/D (mux 0 ch 6 >> 2). Kenwood's defaults leave them 0xFF (set at the factory),
+   which pins the meter; while a byte reads 0xFF we answer these points, as an adjusted radio would. */
+static const u8 sm_adj[6]={40,128,230,40,128,230};
+static u8 ee_get(u16 a){ u8 v=eeprom[a]; if(v==0xff&&a>=0x1f03&&a<=0x1f11&&!(a>=0x1f09&&a<=0x1f0b)) v=sm_adj[a>=0x1f0c?a-0x1f0c:a-0x1f03]; return v; }
 static struct { int cs,sck,bits,phase,cmd,wel; u16 addr; u8 sh,out; } ee;
 static void ee_byte(u8 b){ if(ee.phase==0){ ee.cmd=b; ee.phase=1; if(b==6)ee.wel=1; if(b==4)ee.wel=0; if(b==5)ee.out=ee.wel<<1; }
-  else if(ee.cmd==2||ee.cmd==3){ if(ee.phase==1){ee.addr=b<<8;ee.phase=2;} else if(ee.phase==2){ee.addr=(ee.addr|b)&(EESZ-1);ee.phase=3; if(ee.cmd==3)ee.out=eeprom[ee.addr];}
-    else if(ee.cmd==3){ ee.addr=(ee.addr+1)&(EESZ-1); ee.out=eeprom[ee.addr]; }
+  else if(ee.cmd==2||ee.cmd==3){ if(ee.phase==1){ee.addr=b<<8;ee.phase=2;} else if(ee.phase==2){ee.addr=(ee.addr|b)&(EESZ-1);ee.phase=3; if(ee.cmd==3)ee.out=ee_get(ee.addr);}
+    else if(ee.cmd==3){ ee.addr=(ee.addr+1)&(EESZ-1); ee.out=ee_get(ee.addr); }
     else if(ee.wel){ eeprom[ee.addr]=b; ee_dirty=1; ee.addr=(ee.addr&~31)|((ee.addr+1)&31); } } }
 static void ee_update(void){ u8 p=IO(0xff00); int cs=!(p>>5&1), sck=p>>3&1, si=p>>2&1;
   if(cs&&!ee.cs){ ee.bits=ee.phase=0; ee.cmd=0; }
@@ -67,7 +73,15 @@ static void dma_word(int ch,u16 v_in,u16 *v_out){ u16 *r=&dma_reg[ch*5]; u16 n=r
   u16 src=r[0]+(sind==1?dma_idx[ch]:0), dst=r[1]+(dind==1?dma_idx[ch]:0);
   if(v_out) *v_out=c54.mem[src]; else c54.mem[dst]=v_in;
   if(++dma_idx[ch]>=n){ dma_idx[ch]=0; if(mcr&0x4000) c54_irq(12+ch-4); } }
-static void dsp_frame(void){ u16 prec=c54.mem[0x54]; dsp_frames++; if(dsp_frame_cb) dsp_frame_cb();
+/* S-meter voltage stand-in: on the radio the meter A/D (main CPU mux 0 channel 6, measured) reads an analogue level from the IF; here it follows the level of the
+   receive input (codec word 0): envelope 2 ms attack, 100 ms release, in dB full scale -> 8-bit points of the adjustment stand-in above:
+   -88 dBFS = 40 (S1 point), -40 dBFS = 128 (S9), +20 dBFS = 230 (top, beyond full scale), linear in dB between; set_meter_db() overrides it (<-200: follow input). */
+static double m_env; double meter_db_set=-999;
+static void meter_feed(s16 x){ double a=x<0?-(double)x:x; m_env+= (a>m_env? .04:.00083)*(a-m_env);
+  double db=meter_db_set>-200?meter_db_set:20*log10(m_env/32768+1e-9), v;
+  if(db<-96) v=0; else if(db<-88) v=(db+96)*5; else if(db<-40) v=40+(db+88)*88/48; else v=128+(db+40)*102/60; if(v>255)v=255;
+  adc_in[0][6]=(u16)(v*4+.5); }
+static void dsp_frame(void){ u16 prec=c54.mem[0x54]; dsp_frames++; if(dsp_frame_cb) dsp_frame_cb(); meter_feed(dsp_rx[0]);
   for(int w=0;w<2;w++){ if(prec&0x10) dma_word(4,(u16)dsp_rx[w],0); if(prec&0x20){ u16 o; dma_word(5,0,&o); dsp_out[w]=(s16)o; } }
   if(prec&0x30) dsp_idle=0; }
 static void dsp_catchup(void){ if(!dsp_on){ dsp_last=cpu.cyc; return; } dsp_debt+=(double)(cpu.cyc-dsp_last)*(98304000.0/CLK); dsp_last=cpu.cyc; if(dsp_debt>2e6) dsp_debt=2e6;
@@ -209,5 +223,5 @@ void board_defaults_ts2k(void);
    One low: 100 W class, tuner (SAT). Both low: 10 W class. Market code TYP0-7 = port B (left at FF). CAT CTS input = P6.0, low = PC may receive. */
 int board_hx;
 void board_model(int hx){ board_hx=hx; set_pin(P9,4,1); set_pin(5,5,hx?1:0); }
-void board_defaults(void){ memset(pin_in,0xff,16); pin_in[6]&=~1; pin_in[5]=board_hx?0xff:0xdf; for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=512; }
+void board_defaults(void){ memset(pin_in,0xff,16); pin_in[6]&=~1; pin_in[5]=board_hx?0xff:0xdf; for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=512; adc_in[0][6]=0; m_env=0; }
 void board_defaults_ts2k(void){ memset(pin_in,0xff,16); pin_in[P9]=0xef; pin_in[PB]=0x7f; pin_in[P4]=0; latch_in[0]=0; latch_in[1]=4; for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=0; adc_in[3][5]=adc_in[2][5]=1023; for(int m=0;m<4;m++)adc_in[m][6]=900; /* mux 3..0 = MPU/THHF, MDN/THU, ALC/TH12, -/TEST; keys pulled up, NTC thermistors cool */ }

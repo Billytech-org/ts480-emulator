@@ -42,7 +42,13 @@ with sync_playwright() as p:
         # receive audio through Kenwood's DSP program: silence without input, the practice tone comes out
         pg.evaluate("()=>{ AUD.n=0; AUD.ss=0; }"); pg.wait_for_timeout(2000); a0 = pg.evaluate("()=>[AUD.n, Math.sqrt(AUD.ss/Math.max(1,AUD.n))]")
         pg.select_option('#sig', '1000'); pg.wait_for_timeout(1000); pg.evaluate("()=>{ AUD.n=0; AUD.ss=0; }"); pg.wait_for_timeout(3000)
-        a1 = pg.evaluate("()=>[AUD.n, Math.sqrt(AUD.ss/Math.max(1,AUD.n))]"); pg.select_option('#sig', '0')
+        a1 = pg.evaluate("()=>[AUD.n, Math.sqrt(AUD.ss/Math.max(1,AUD.n))]")
+        bars = lambda: pg.evaluate("()=>document.querySelectorAll('#radio [id^=t480-b].on').length")
+        b1 = bars(); m1 = pg.evaluate("()=>String.fromCharCode(...(F['=']||[]))"); pg.select_option('#sig', '0')
+        try: pg.wait_for_function("()=>document.querySelectorAll('#radio [id^=t480-b].on').length===0", timeout=15000)   # emulated time may lag on a loaded host
+        except Exception: pass
+        b0 = bars()
+        check('S-meter follows the signal', b1 >= 5 and b0 == 0, 'bars with tone %d (field = %s), after %d' % (b1, m1, b0))
         check('audio quiet without signal', a0[0] > 6000 and a0[1] < 100, 'samples %d rms %.0f' % tuple(a0))
         check('audio: practice tone heard', a1[0] > 9000 and a1[1] > 1000, 'samples %d rms %.0f' % tuple(a1))
         st = pg.inner_text('#stat'); print('     ', st)

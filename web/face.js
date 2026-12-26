@@ -114,7 +114,11 @@ function show(f){ if(!svg) return; const str=k=>String.fromCharCode(...(f[k]||[]
   const m=svg.getElementById('t480-mode'); m.textContent=MODES[str('9')]||''; on('t480-mode',m.textContent);
   const v=svg.getElementById('t480-vfo'); v.textContent=str(':').trim()?'M.CH '+str(':').trim():(d===0x82?'VFO B':d?'VFO A':''); on('t480-vfo',v.textContent);
   const s=svg.getElementById('t480-sub'); s.textContent=str('<').trim(); on('t480-sub',s.textContent);
+  meter(parseInt(str('=').slice(0,2),10)||0);
   const fn=svg.getElementById('t480-fn'), fl=str('2'), fv=byte('4'); fn.textContent=/^[A-Z]$/.test(fl.trim())?({Q:'PWR',N:'MIC'}[fl.trim()]||fl.trim())+' '+fv:''; on('t480-fn',fn.textContent); }
+// meter field '=' (measured): 2 digits meter count 0..20 (receive: S-meter, S9 = 11; transmit: power) + 2 digits of the second meter. The count -> bar mapping
+// below is ours (S9 on the bar under the '9' of the scale, 20 = the last bar); the real panel CPU's own mapping is not known.
+function meter(c){ c=Math.max(0,Math.min(20,c)); const n=c<=11?Math.round(c*13/11):Math.round(13+(c-11)*17/9); for(let i=0;i<30;i++) on('t480-b'+i,i<n); }
 function led(tx){ const e=svg&&svg.getElementById('t480-led'); if(e){ e.classList.toggle('r',!!tx); } }
 function lit(onoff){ if(svg) svg.getElementById('t480-lcdink').style.opacity=onoff?1:.0; }
 return {build,show,led,lit,MAP}; })();
