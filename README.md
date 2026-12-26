@@ -12,8 +12,10 @@ tuner) or HX (200 W) is chosen by the two strap inputs the firmware reads. The P
 The S-meter runs the firmware's own meter code: the level of the signal you feed in stands in for the
 analogue meter voltage, and the emulator supplies the factory adjustment points a real radio keeps in its
 EEPROM (ours, plausible values). An I/Q stream ({t:'iq'}) is turned into one sideband of audio first.
-Not yet: transmit, 13 keys not tied to a panel code, SQL and RIT knobs. Nothing here has been
-checked against a real radio.
+PTT (and CAT TX;) key the TS-480SAT in the firmware (transmit flag, meter); the HX does not key yet and
+there is no transmit audio yet. 31 of the 34 keys, the MULTI/CH and RIT/XIT knobs and the IF SHIFT ring
+are tied to their panel codes (provisional). Not yet: PF and MENU keys, SQL knob, transmit audio, HX
+transmit. Nothing here has been checked against a real radio.
 
     make -C engine                      # command-line engine (ts480emu IMAGE [-hx] < script)
     make -C engine wasm                 # browser engine, needs zig 0.13 (pip install ziglang==0.13.0)
