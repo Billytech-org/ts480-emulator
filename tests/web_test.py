@@ -35,6 +35,7 @@ with sync_playwright() as p:
         pg.dispatch_event('#radio [data-k=AT]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=AT]', 'pointerup'); pg.wait_for_timeout(600)
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'AC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1000)
         c = pg.evaluate('CAT'); check('AT key (SAT)', c == 'AC010;', c)
+        pg.wait_for_function("()=>window.ST&&ST.ms>2500", timeout=60000)   # the firmware refuses TX for about 1.7 s of emulated time after power-on (measured, SAT and HX)
         pg.select_option('#mic', '1000'); pg.dispatch_event('#ptt', 'pointerdown'); pg.wait_for_timeout(300)
         try: pg.wait_for_function("()=>window.ST&&ST.tx", timeout=8000)
         except Exception: pass
@@ -44,6 +45,8 @@ with sync_playwright() as p:
         check('transmit audio from the mic (SAT, USB)', tq[0] > 3000 and tq[1] > 1000, 'samples %d rms %.0f' % tuple(tq))
         pb = pg.evaluate("()=>document.querySelectorAll('#radio [id^=t480-b].on').length"); pm = pg.evaluate("()=>String.fromCharCode(...(F['=']||[]))")
         check('power meter in transmit (SSB follows the mic)', pb >= 8, 'bars %d field = %s' % (pb, pm))
+        m2 = pg.evaluate("()=>{ const e=document.querySelector('#radio #t480-m2'); return e?e.textContent:'' }")
+        check('ALC meter in transmit (MTR ALC, A/D switch state 2)', m2.startswith('ALC') and int(pm[2:4] or 0) >= 3, '%s field = %s' % (m2, pm))
         pg.dispatch_event('#ptt', 'pointerup'); pg.select_option('#mic', '0')
         try: pg.wait_for_function("()=>window.ST&&!ST.tx", timeout=8000)
         except Exception: pass
@@ -52,6 +55,7 @@ with sync_playwright() as p:
         pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[]))==='1400000'", timeout=30000)
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'PC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1500)
         c = pg.evaluate('CAT'); check('CAT HX', c == 'PC200;', c)
+        pg.wait_for_function("()=>window.ST&&ST.ms>2500", timeout=60000)   # the firmware refuses TX for about 1.7 s of emulated time after power-on (measured, SAT and HX)
         pg.select_option('#mic', '1000'); pg.dispatch_event('#ptt', 'pointerdown')
         try: pg.wait_for_function("()=>window.ST&&ST.tx", timeout=8000)
         except Exception: pass

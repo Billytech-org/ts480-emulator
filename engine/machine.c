@@ -94,7 +94,10 @@ static void meter_feed(s16 x){ double a=x<0?-(double)x:x; m_env+= (a>m_env? .04:
      at the pointer in H'FFDF6E = 1/2, CAT numbering; the firmware tests it for 3/7 = CW) the RF voltage follows the DSP's modulation output (envelope 1 ms attack, 50 ms release; 5500 peak = full power, A/D 800); in the other modes
      the carrier is steady at full power (CW, FM, AM carrier, FSK). Reflected = 0 (a perfect antenna). */
   if(rd8(0xfff6bb)){ u8 md=rd8((u32)rd16(0xffdf6e)<<16|rd16(0xffdf70)); double t=dsp_out[0]<0?-(double)dsp_out[0]:dsp_out[0]; p_env+=(t>p_env?.08:.0017)*(t-p_env);
-    double f=(md==1||md==2)?p_env/5500*800:md==5?400:800;   /* AM: carrier at a quarter power */ if(f>1023)f=1023; adc_in[0][2]=(u16)f; } else { p_env=0; adc_in[0][2]=0; } adc_in[0][3]=0; }
+    double f=(md==1||md==2)?p_env/5500*800:md==5?400:800;   /* AM: carrier at a quarter power */ if(f>1023)f=1023; adc_in[0][2]=(u16)f;
+    /* ALC voltage (AYC = AN5 with the analogue switch at ADC2 = 1, ADC1 = 0; measured: the meter's ALC count goes 0 at 60, 1 at 80, 2 at 140, 3 at 180, 4 at 250, 5 at 280+,
+       MTR state 71). How much ALC a real TS-480 shows for a given drive is not known: ours rises with the modulation (count 5 at full drive) in SSB/AM, steady 3 in CW/FM/FSK. */
+    adc_in[2][5]=(u16)((md==1||md==2||md==5)?(p_env>5500?300:p_env/5500*300):190); } else { p_env=0; adc_in[0][2]=0; adc_in[2][5]=0; } adc_in[0][3]=0; }
 static void dsp_frame(void){ u16 prec=c54.mem[0x54]; dsp_frames++; if(dsp_frame_cb) dsp_frame_cb(); meter_feed(dsp_rx[0]);
   for(int w=0;w<2;w++){ if(prec&0x10) dma_word(4,(u16)dsp_rx[w],0); if(prec&0x20){ u16 o; dma_word(5,0,&o); dsp_out[w]=(s16)o; } }
   if(prec&0x30) dsp_idle=0; }
@@ -161,8 +164,8 @@ static void tmr_tick(int p,int dc){ u16 b=MB[p]; int c0=IO(b)&7,c1=IO(b+1)&7;
   for(int i=0;i<2;i++){ int k=i?c1:c0; if(k<1||k>3)continue; macc[p][i]+=dc; u32 n=macc[p][i]/TMD[k]; macc[p][i]%=TMD[k]; while(n){ u32 g=tmr_gap(b,i,0); if(g>1&&n>1){ u32 q=g-1<n?g-1:n-1; IO(b+8+i)+=q; n-=q; continue; } n--; tmr_one(b,i,1); } } }
 /* ---- ADC ---- */
 static s32 adct;
-static void adc_tick(int dc){ u8*cs=&IO(0xff98); if(!(*cs&0x20)||(adct-=dc)>0)return; int mux=IO(0xff0a)&3, ch=*cs&15; int lo=ch,hi=ch; if(*cs&0x10)lo=ch&~3;
-  for(int i=lo;i<=hi;i++){ u16 v=i<8?adc_in[mux][i]<<6:0; IO(0xff90+2*(i&3))=v>>8; IO(0xff91+2*(i&3))=v; } *cs|=0x80; if(!(*cs&0x10))*cs&=~0x20; else adct=266*(hi-lo+1); }
+static void adc_tick(int dc){ u8*cs=&IO(0xff98); if(!(*cs&0x20)||(adct-=dc)>0)return; int mux=(IO(0xff00)>>6)&3, ch=*cs&15;   /* analogue switch ADC1 = P1.6, ADC2 = P1.7 (pins 125/126, measured: the firmware cycles them); only AN4 (AXC) and AN5 (AYC) go through it */ int lo=ch,hi=ch; if(*cs&0x10)lo=ch&~3;
+  for(int i=lo;i<=hi;i++){ u16 v=i<8?adc_in[(i==4||i==5)?mux:0][i]<<6:0; IO(0xff90+2*(i&3))=v>>8; IO(0xff91+2*(i&3))=v; } *cs|=0x80; if(!(*cs&0x10))*cs&=~0x20; else adct=266*(hi-lo+1); }
 static void hw_tick(int dc){ for(int i=0;i<4;i++)sci_tick(i,dc); for(int i=0;i<6;i++)tpu_tick(i,dc); tmr_tick(0,dc); tmr_tick(1,dc); adc_tick(dc); }
 /* ---- event clock: peripherals are brought up to date only when something is due or a register is touched ---- */
 static u64 synced; static u32 due; static int look;   /* look: interrupt lines may have changed */

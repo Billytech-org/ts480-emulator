@@ -49,7 +49,7 @@ function build(box,p){ post=p;
   const ic=[['ATT','att',.2,.16],['PRE','pre',.245,.16],['PROC','proc',.295,.16],['VOX','vox',.355,.16],['NB','nb',.405,.16],['AGC','agc',.46,.16],['F','agcf',.5,.16],['RIT','rit',.6,.16],['XIT','xit',.645,.16],['FINE','fine',.755,.16],['SPLIT','split',.885,.16],['1◂NR','nr1',.2,.93],['NR▸2','nr2',.25,.93],['BC','bc',.3,.93]];
   for(const [t,k,x,y] of ic) h+=`<text class="sg" id="t480-i-${k}" x="${X(x)}" y="${Y(y)}" font-size="24" stroke="none">${t}</text>`;
   h+=`<text class="sg" id="t480-mode" x="${X(.435)}" y="${Y(.93)}" font-size="50" letter-spacing="4" stroke="none">USB</text><text class="sg" id="t480-vfo" x="${X(.89)}" y="${Y(.5)}" font-size="28" stroke="none">VFO A</text>`;
-  h+=`<text class="sg" id="t480-sub" x="${X(.835)}" y="${Y(.93)}" font-size="44" text-anchor="end" letter-spacing="3" stroke="none"></text><text class="sg" id="t480-fn" x="${X(.335)}" y="${Y(.93)}" font-size="28" stroke="none"></text></g>`;
+  h+=`<text class="sg" id="t480-sub" x="${X(.835)}" y="${Y(.93)}" font-size="44" text-anchor="end" letter-spacing="3" stroke="none"></text><text class="sg" id="t480-fn" x="${X(.335)}" y="${Y(.93)}" font-size="28" stroke="none"></text><text class="sg" id="t480-m2" x="${X(mx+.012)}" y="${Y(.80)}" font-size="17" stroke="none"></text></g>`;
   h+=`<path d="M${lx} ${ly}H${lx+lw*.62}L${lx+lw*.45} ${ly+lh}H${lx}Z" fill="#fff" opacity=".045" pointer-events="none"/>`;
   h+=`<text x="${lx+4}" y="${ly-17}" fill="${MODEL}" font-size="35" font-weight="500" letter-spacing="3">TS-480</text><text x="${lx+lw}" y="${ly-20}" fill="${MODEL}" font-size="20" text-anchor="end" letter-spacing="1.2">HF/50MHz ALL MODE TRANSCEIVER</text>`;
   // DNL / NR / FIL / BC island, small moulded lines
@@ -112,10 +112,14 @@ function show(f){ if(!svg) return; const str=k=>String.fromCharCode(...(f[k]||[]
   on('t480-i-agc',a&1); on('t480-i-agcf',(a&1)&&(a&4)); on('t480-i-nr1',b&8); on('t480-i-nr2',b&4); on('t480-i-bc',b&32); on('t480-i-rit',c&16); on('t480-i-xit',c&32);
   on('t480-i-split',d===0x8b||d===0x91);
   const m=svg.getElementById('t480-mode'); m.textContent=MODES[str('9')]||''; on('t480-mode',m.textContent);
-  const v=svg.getElementById('t480-vfo'); v.textContent=str(':').trim()?'M.CH '+str(':').trim():(d===0x82?'VFO B':d?'VFO A':''); on('t480-vfo',v.textContent);
+  const menu=str('2').trim()==='E'&&/^\d\d$/.test(str(':'));   // menu mode (MENU = 'G', measured): field ':' = menu number, '4' = value, '2' = 'E'
+  const v=svg.getElementById('t480-vfo'); v.textContent=menu?'MENU '+str(':'):str(':').trim()?'M.CH '+str(':').trim():(d===0x82?'VFO B':d?'VFO A':''); on('t480-vfo',v.textContent);
   const s=svg.getElementById('t480-sub'); s.textContent=str('<').trim(); on('t480-sub',s.textContent);
   mc=parseInt(str('=').slice(0,2),10)||0; meter(mc);
-  const fn=svg.getElementById('t480-fn'), fl=str('2'), fv=byte('4'); fn.textContent=/^[A-Z]$/.test(fl.trim())?({Q:'PWR',N:'MIC'}[fl.trim()]||fl.trim())+' '+fv:''; on('t480-fn',fn.textContent); }
+  // second meter (MTR, field '>' 71/72/73, measured; 72 only with PROC on): last two digits of '='. 71 = ALC (A/D AYC at switch state 2, measured), 72 = COMP, 73 = SWR (provisional)
+  const m2=svg.getElementById('t480-m2'), ms=({'71':'ALC','72':'COMP','73':'SWR'})[str('>').trim()]; m2.textContent=txs&&ms?ms+' '+(parseInt(str('=').slice(2,4),10)||0):''; on('t480-m2',m2.textContent);
+  const fn=svg.getElementById('t480-fn'), fl=str('2'), fv=parseInt(str('4'),16)||0;   // field '4' = 2 hex digits (PWR 64 = 100 W, MIC 32 = 50; menu value)
+  fn.textContent=menu?String(fv):/^[A-Z]$/.test(fl.trim())?({Q:'PWR',N:'MIC'}[fl.trim()]||fl.trim())+' '+fv:''; on('t480-fn',fn.textContent); }
 // meter field '=' (measured): 2 digits meter count 0..20 (receive: S-meter, S9 = 11; transmit: power) + 2 digits of the second meter. The count -> bar mapping
 // below is ours (S9 on the bar under the '9' of the scale, 20 = the last bar); the real panel CPU's own mapping is not known.
 // Transmit: the firmware's power count is 0..7 (its table has 7 points: measured); with our power adjustment stand-in count 2 = a tenth, 4 = half, 7 = full power,
