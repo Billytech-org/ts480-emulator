@@ -70,6 +70,13 @@ with sync_playwright() as p:
         m0 = pg.evaluate("()=>String.fromCharCode(...(F['9']||[]))")
         pg.dispatch_event('#radio [data-k=MODE]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=MODE]', 'pointerup'); pg.wait_for_timeout(800)
         m1 = pg.evaluate("()=>String.fromCharCode(...(F['9']||[]))"); check('face MODE key', m0 != m1 and m1 != '', m0 + '->' + m1)
+        # ENT + CH1 on the face: direct frequency entry starts with the digit 1 (ENT = '?', CH1 = '4', measured with the panel keep-alive)
+        for k in ('ENT', 'CH1'):
+            pg.dispatch_event('#radio [data-k=%s]' % k, 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=%s]' % k, 'pointerup'); pg.wait_for_timeout(500)
+        try: pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[])).startsWith('1-')", timeout=8000)
+        except Exception: pass
+        e = pg.evaluate("()=>String.fromCharCode(...(F[';']||[]))"); check('face ENT + CH1 digit entry', e.startswith('1-'), e)
+        pg.dispatch_event('#radio [data-k=MTR]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=MTR]', 'pointerup'); pg.wait_for_timeout(500)
         ok = True
         for t in ['radio', 'franken', 'franken-real', 'night', 'olive', 'sand', 'arctic', 'hiviz']:
             pg.select_option('#theme', t); ok &= pg.evaluate("t=>document.body.dataset.theme===t", t)
