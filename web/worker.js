@@ -1,13 +1,13 @@
 // TS-480 engine worker. Page/engine contract (same for every radio of the site):
-// in : {t:'load', image, settings?, model?:'SAT'|'HX'}, {t:'key', k, down}, {t:'encoder', steps}, {t:'knob', steps}, {t:'volume', v}, {t:'ptt', down}, {t:'power', down},
+// in : {t:'load', image, settings?, model?:'SAT'|'HX', dsp?:false (stand-in DSP, no sound)}, {t:'key', k, down}, {t:'encoder', steps}, {t:'knob', steps}, {t:'volume', v}, {t:'ptt', down}, {t:'power', down},
 //      {t:'rx', pcm}, {t:'mic', pcm}, {t:'pause'}, {t:'resume'}, {t:'save'}, {t:'speed', max}, {t:'cat', bytes}
-// out: {t:'ready', model, version}, {t:'frame', w, h, bits, fields}, {t:'stat', ...}, {t:'saved', settings}, {t:'cat', bytes}, {t:'error', text}
+// out: {t:'ready', model, dsp}, {t:'audio', rate:12000, pcm}, {t:'frame', w, h, bits, fields}, {t:'stat', ...}, {t:'saved', settings}, {t:'cat', bytes}, {t:'error', text}
 // No network, no SharedArrayBuffer. The firmware and settings arrive from the page; nothing leaves this worker except to the page.
 const WASM='/*WASM*/';
 // panel key letters (panel -> main command letters, measured). Names are provisional until each letter is tied to a key on the real panel.
 const KEYS={UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MV:'G',PWR:'7',MIC:'8'};
 // each name above was matched in the emulator to the display bit that the equivalent CAT command sets (docs: TS-480 FINDINGS); not checked on a real panel for(let i=48;i<92;i++){ const c=String.fromCharCode(i); if(c!=='S'&&c!=='U') KEYS['K'+c]=c; }   // '0'..'[' except S, U (the knobs)
-let E,mem,timer=0,last=0,debt=0,paused=false,max=false,off=false,seq=-1,sp=0,held={},vol=100,model='SAT';
+let dspOn=true,rxRes=0,rxAcc=0,E,mem,timer=0,last=0,debt=0,paused=false,max=false,off=false,seq=-1,sp=0,held={},vol=100,model='SAT';
 const send=(m,tr)=>postMessage(m,tr||[]);
 function drain(){ const n=E.e_nout(); if(!n) return; const o=E.e_out(),m=new Uint8Array(E.memory.buffer,o,n),c=[]; for(let i=0;i<n;i+=2) if(m[i]===1) c.push(m[i+1]); if(c.length) send({t:'cat',bytes:Uint8Array.from(c)}); }
 function fields(){ const m=new Uint8Array(E.memory.buffer,E.e_fields(),128*16),f={}; for(let i=32;i<128;i++){ if(!m[i*16]) continue; let s=[]; for(let j=0;j<16&&m[i*16+j];j++) s.push(m[i*16+j]); f[String.fromCharCode(i)]=s; } return f; }
@@ -21,19 +21,26 @@ function frame(f){ const w=160,h=48,bits=new Uint8Array(w*h/8),px=(x,y)=>{ if(x>
 function tick(){ if(paused||off) return; const t=performance.now(); debt=Math.min(debt+(t-last),120); last=t; const t0=t; let ms=0;
   while((max||debt>=5)&&performance.now()-t0<(max?40:30)){ E.e_run(5000); drain(); debt=Math.max(0,debt-5); ms+=5; for(const k in held){ if(!held[k].long&&E.e_ms()-held[k].at>=1000){ held[k].long=1; E.e_key(KEYS[k].charCodeAt(0),51); } } }
   const d=performance.now()-t0; if(ms&&d>.2) sp=sp?sp*.9+ms/d*.1:ms/d;
+  audio();
   const s=E.e_seq(); if(s!==seq){ seq=s; const f=fields(),fr=frame(f); send({t:'frame',...fr,fields:f},[fr.bits.buffer]); }
   if(E.e_dirty()) dirty=true; send({t:'stat',speed:sp,ms:E.e_ms(),off,model,bad:E.e_bad(),dirty}); dirty=false; }
 let dirty=false;
+// receive audio from Kenwood's DSP program: 12 kHz, codec word 0, scaled by the page's volume (0..200, 100 = as the DSP sends it)
+function audio(){ const n=E.e_naout(); if(!n) return; const a=new Int16Array(E.memory.buffer,E.e_aout(),n),p=new Int16Array(n),g=vol/100; for(let i=0;i<n;i++){ const v=a[i]*g; p[i]=v>32767?32767:v<-32768?-32768:v; } send({t:'audio',rate:12000,pcm:p},[p.buffer]); }
+// receiver input from the page: 48 kHz mono -> 12 kHz (mean of 4) into the codec's receive word 0
+function rxIn(pcm){ if(!E||!dspOn) return; const st=new Int16Array(E.memory.buffer,E.e_ain(),4096); let k=0;
+  for(let i=0;i<pcm.length;i++){ rxAcc+=pcm[i]; if(++rxRes===4){ st[k++]=rxAcc/4; rxAcc=0; rxRes=0; if(k===4096){ E.e_ain_push(k); k=0; } } } if(k) E.e_ain_push(k); }
 onmessage=async({data:d})=>{ try { switch(d.t){
   case 'load': { clearInterval(timer); const bin=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0)),m=await WebAssembly.compile(bin),imp={}; for(const i of WebAssembly.Module.imports(m)) (imp[i.module]??={})[i.name]=()=>0;
     E=(await WebAssembly.instantiate(m,imp)).exports; E._initialize?.(); const img=new Uint8Array(d.image); if(img.length!==0x40000) throw Error('The firmware image must be 256 KB.');
-    model=d.model==='HX'?'HX':'SAT'; new Uint8Array(E.memory.buffer).set(img,E.e_rom()); const ee=new Uint8Array(E.memory.buffer,E.e_ee(),16384); ee.fill(255); if(d.settings) ee.set(new Uint8Array(d.settings).subarray(0,8192));
-    E.e_reset(model==='HX'?1:0); E.e_run(1000000); drain(); seq=-1; held={}; off=false; paused=false; last=performance.now(); debt=0; timer=setInterval(tick,16); send({t:'ready',model}); break; }
+    model=d.model==='HX'?'HX':'SAT'; dspOn=d.dsp!==false; new Uint8Array(E.memory.buffer).set(img,E.e_rom()); const ee=new Uint8Array(E.memory.buffer,E.e_ee(),16384); ee.fill(255); if(d.settings) ee.set(new Uint8Array(d.settings).subarray(0,8192));
+    E.e_reset(model==='HX'?1:0,dspOn?1:0); E.e_run(1000000); drain(); seq=-1; held={}; off=false; paused=false; last=performance.now(); debt=0; timer=setInterval(tick,16); send({t:'ready',model,dsp:dspOn}); break; }
   case 'key': { const c=KEYS[d.k]||(d.k&&d.k.length===1?d.k:null); if(!c||!E) break; if(d.down){ held[d.k]={at:E.e_ms(),long:0}; E.e_key(c.charCodeAt(0),49); } else { delete held[d.k]; E.e_key(c.charCodeAt(0),48); } break; }
   case 'encoder': if(E) E.e_dial(d.steps|0); break;
   case 'knob': if(E) E.e_knob(d.steps|0); break;
-  case 'volume': vol=d.v; break;                       // no audio yet: the DSP is a stand-in
-  case 'ptt': case 'rx': case 'mic': break;            // not modelled yet (no DSP), accepted so a page can send them
+  case 'volume': vol=d.v; break;
+  case 'rx': rxIn(d.pcm); break;
+  case 'ptt': case 'mic': break;                       // transmit not modelled yet, accepted so a page can send them
   case 'power': if(d.down&&E){ off=!off; send({t:'stat',off,model}); } break;
   case 'pause': paused=true; break; case 'resume': paused=false; last=performance.now(); break;
   case 'speed': max=!!d.max; break;

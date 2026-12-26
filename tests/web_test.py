@@ -32,6 +32,13 @@ with sync_playwright() as p:
         c = pg.evaluate('CAT'); check('CAT HX', c == 'PC200;', c)
         pg.click('#save'); pg.wait_for_timeout(500); check('save', pg.evaluate('window.SAVED') == 8192 and pg.evaluate("!!localStorage.getItem('ts480-ee-HX')"))
         st = pg.inner_text('#stat'); check('speed shown', 'speed' in st, st)
+        # receive audio through Kenwood's DSP program: silence without input, the practice tone comes out
+        pg.evaluate("()=>{ AUD.n=0; AUD.ss=0; }"); pg.wait_for_timeout(2000); a0 = pg.evaluate("()=>[AUD.n, Math.sqrt(AUD.ss/Math.max(1,AUD.n))]")
+        pg.select_option('#sig', '1000'); pg.wait_for_timeout(1000); pg.evaluate("()=>{ AUD.n=0; AUD.ss=0; }"); pg.wait_for_timeout(3000)
+        a1 = pg.evaluate("()=>[AUD.n, Math.sqrt(AUD.ss/Math.max(1,AUD.n))]"); pg.select_option('#sig', '0')
+        check('audio quiet without signal', a0[0] > 6000 and a0[1] < 100, 'samples %d rms %.0f' % tuple(a0))
+        check('audio: practice tone heard', a1[0] > 9000 and a1[1] > 1000, 'samples %d rms %.0f' % tuple(a1))
+        st = pg.inner_text('#stat'); print('     ', st)
         check('no network', not net, str(net)); pg.close()
     b.close()
 sys.exit(1 if bad or not sys.argv[1:] else 0)

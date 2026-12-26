@@ -8,7 +8,14 @@ static void tx(int c,u8 b){ if(no<65534){ out[no++]=c; out[no++]=b; } }
 u8* X(e_rom)(void){return rom;} u8* X(e_ee)(void){return eeprom;} u8* X(e_out)(void){return out;} u8* X(e_fields)(void){return &panel_field[0][0];}
 int X(e_nout)(void){int n=no;no=0;return n;} u32 X(e_bad)(void){return bad;} int X(e_dirty)(void){int d=ee_dirty;ee_dirty=0;return d;} int X(e_seq)(void){return panel_seq;}
 u32 X(e_ms)(void){return (u32)(cpu.cyc/(CLK/1000));}
-void X(e_reset)(int hx){ bad=0; no=0; board_hx=hx; board_defaults(); sci_tx=tx; hw_reset(); memset(panel_field,0,sizeof panel_field); }
+/* audio: 12 kHz, one sample per codec frame. Out = DSP transmit word 0 (receive audio); in = codec receive word 0 (audio-band receiver signal) */
+extern s16 dsp_rx[2], dsp_out[2]; extern void (*dsp_frame_cb)(void);
+static s16 aout[8192], ain[8192], ain_stage[4096]; static int nao, ai_r, ai_w;
+static void frame_cb(void){ if(nao<8192) aout[nao++]=dsp_out[0]; dsp_rx[0]=dsp_rx[1]=0; if(ai_r!=ai_w){ dsp_rx[0]=ain[ai_r]; ai_r=(ai_r+1)&8191; } }
+s16* X(e_aout)(void){return aout;} int X(e_naout)(void){int n=nao;nao=0;return n;} s16* X(e_ain)(void){return ain_stage;}
+void X(e_ain_push)(int n){ if(n>4096)n=4096; for(int i=0;i<n;i++){ int nx=(ai_w+1)&8191; if(nx==ai_r) break; ain[ai_w]=ain_stage[i]; ai_w=nx; } }   /* the page writes n samples into e_ain() first */
+int X(e_ain_level)(void){ return (ai_w-ai_r)&8191; }
+void X(e_reset)(int hx,int dsp){ real_dsp=dsp; dsp_frame_cb=frame_cb; nao=0; ai_r=ai_w=0; bad=0; no=0; board_hx=hx; board_defaults(); sci_tx=tx; hw_reset(); memset(panel_field,0,sizeof panel_field); }
 void X(e_pin)(int p,int b,int v){ set_pin(p,b,v); }
 void X(e_rx)(int c,int b){ u8 x=b; sci_rx(c,&x,1); }
 void X(e_key)(int k,int v){ panel_key(k,v); } void X(e_dial)(int n){ panel_dial(n); } void X(e_knob)(int n){ panel_knob(n); }

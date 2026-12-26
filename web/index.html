@@ -4,7 +4,7 @@
 <body><h1>TS-480 emulator: engine test page</h1><p>Contains nothing from Kenwood. Give it your own TS-480 updater (.zip or .exe from Kenwood). The file stays on this computer: this page may not make network connections.</p>
 <p><input type="file" id="pick" aria-label="TS-480 updater file"> <label><input type="radio" name="m" value="SAT" checked> TS-480SAT (100 W, tuner)</label> <label><input type="radio" name="m" value="HX"> TS-480HX (200 W)</label> <span id="note"></span></p>
 <canvas id="lcd" width="160" height="48" title="Turn the mouse wheel here to tune"></canvas>
-<p><button data-k="DOWN">DOWN</button><button data-k="UP">UP</button><button data-k="MODE">MODE (provisional)</button> <button id="save">Save settings</button> <button id="max">Full speed</button> <span id="stat"></span></p>
+<p><button data-k="DOWN">DOWN</button><button data-k="UP">UP</button><button data-k="MODE">MODE (provisional)</button> <button id="snd">Sound on</button> <label>Practice signal <select id="sig"><option value="0">none</option><option value="700">700 Hz tone + noise</option><option value="1000">1000 Hz tone + noise</option><option value="-1">noise only</option></select></label> <label>Volume <input id="vol" type="range" min="0" max="200" value="100"></label> <button id="save">Save settings</button> <button id="max">Full speed</button> <span id="stat"></span></p>
 <p>Key letters (provisional, from the panel link): <span id="keys"></span></p><div id="f"></div>
 <script>/*FIRMWARE*/</script>
 <script id="src-worker" type="text/plain">/*WORKER*/</script>
@@ -18,9 +18,17 @@ $('#lcd').addEventListener('wheel',e=>{ e.preventDefault(); w.postMessage({t:'en
 $('#pick').onchange=async()=>{ const f=$('#pick').files[0]; if(!f) return; try { img=await importUpdater(f); $('#note').textContent=`${img.model} V${img.version} (${img.kind})`; start(); } catch(e){ $('#note').textContent=e.message; } };
 for(const r of document.querySelectorAll('[name=m]')) r.onchange=()=>img&&start();
 function start(){ const m=document.querySelector('[name=m]:checked').value,s=localStorage.getItem('ts480-ee-'+m); w.postMessage({t:'load',image:img.image.buffer.slice(0),model:m,settings:s?Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer:undefined}); }
+// sound: 12 kHz receive audio from the DSP, queued on a Web Audio clock; practice signal: 48 kHz into the receiver every 50 ms
+let ac=null,at=0,ph=0; window.AUD={n:0,ss:0};
+$('#snd').onclick=()=>{ if(!ac){ ac=new AudioContext(); $('#snd').textContent='Sound off'; } else { ac.close(); ac=null; $('#snd').textContent='Sound on'; } };
+$('#vol').oninput=()=>w.postMessage({t:'volume',v:+$('#vol').value});
+setInterval(()=>{ const f=+$('#sig').value; if(!f) return; const n=2400,p=new Int16Array(n); for(let i=0;i<n;i++){ ph+=f>0?2*Math.PI*f/48000:0; p[i]=(f>0?6000*Math.sin(ph):0)+(Math.random()-.5)*1500; } w.postMessage({t:'rx',pcm:p},[p.buffer]); },50);
+function play(pcm){ let ss=0; for(const v of pcm) ss+=v*v; AUD.n+=pcm.length; AUD.ss+=ss; if(!ac) return; const b=ac.createBuffer(1,pcm.length,12000),c=b.getChannelData(0); for(let i=0;i<pcm.length;i++) c[i]=pcm[i]/32768;
+  const s=ac.createBufferSource(); s.buffer=b; s.connect(ac.destination); const t=ac.currentTime; if(at<t+.05||at>t+.5) at=t+.1; s.start(at); at+=b.duration; }
 $('#save').onclick=()=>w.postMessage({t:'save'}); $('#max').onclick=()=>{ maxs=!maxs; w.postMessage({t:'speed',max:maxs}); };
 w.onmessage=({data:d})=>{ if(d.t==='frame'){ const id=ctx.createImageData(d.w,d.h); for(let i=0;i<d.w*d.h;i++){ const on=d.bits[i>>3]>>(7-(i&7))&1; id.data.set(on?[20,30,20,255]:[159,181,154,255],i*4); } ctx.putImageData(id,0,0);
     $('#f').textContent=Object.entries(d.fields).map(([k,v])=>k+' '+v.map(x=>x>=32&&x<127?String.fromCharCode(x):'<'+x.toString(16)+'>').join('')).join('\n'); }
+  else if(d.t==='audio') play(d.pcm);
   else if(d.t==='stat') $('#stat').textContent=`${d.model} ${(d.ms/1000).toFixed(1)} s, speed ${d.speed?.toFixed(2)}x${d.off?' (off)':''}`;
   else if(d.t==='saved'){ const m=document.querySelector('[name=m]:checked').value; let s=''; for(const b of d.settings) s+=String.fromCharCode(b); localStorage.setItem('ts480-ee-'+m,btoa(s)); $('#note').textContent='Settings saved in this browser.'; }
   else if(d.t==='error') $('#note').textContent=d.text; };
