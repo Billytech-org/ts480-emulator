@@ -9,7 +9,10 @@ front panel over its serial link. Kenwood's own DSP program runs on our TMS320C5
 The page draws the remote control panel from measured proportions (our own drawing, no logo) with eight
 themes; main dial, MULTI knob, AF volume and the keys whose panel codes are known work. Model SAT (100 W,
 tuner) or HX (200 W) is chosen by the two strap inputs the firmware reads. The PC (CAT) port answers.
-Not yet: transmit, S-meter, 15 keys not tied to a panel code, SQL/IF SHIFT/RIT knobs. Nothing here has been
+The S-meter runs the firmware's own meter code: the level of the signal you feed in stands in for the
+analogue meter voltage, and the emulator supplies the factory adjustment points a real radio keeps in its
+EEPROM (ours, plausible values). An I/Q stream ({t:'iq'}) is turned into one sideband of audio first.
+Not yet: transmit, 13 keys not tied to a panel code, SQL and RIT knobs. Nothing here has been
 checked against a real radio.
 
     make -C engine                      # command-line engine (ts480emu IMAGE [-hx] < script)
