@@ -1,5 +1,5 @@
 // TS-480 engine worker. Page/engine contract (same for every radio of the site):
-// in : {t:'pot', k:'IFSHIFT', v:0..1023}, {t:'load', image, settings?, model?:'SAT'|'HX', dsp?:false (stand-in DSP, no sound)}, {t:'key', k, down}, {t:'encoder', steps}, {t:'knob', steps} (MULTI/CH), {t:'rit', steps}, {t:'volume', v}, {t:'ptt', down}, {t:'power', down},
+// in : {t:'pot', k:'IFSHIFT', v:0..1023}, {t:'load', image, settings?, model?:'SAT'|'HX', dsp?:false (stand-in DSP, no sound)}, {t:'key', k, down}, {t:'encoder', steps}, {t:'knob', steps} (MULTI/CH), {t:'rit', steps}, {t:'sql', v:0..255}, {t:'volume', v}, {t:'ptt', down}, {t:'power', down},
 //      {t:'rx', pcm}, {t:'iq', iq, sb}, {t:'mic', pcm}, {t:'pause'}, {t:'resume'}, {t:'save'}, {t:'speed', max}, {t:'cat', bytes}
 // out: {t:'ready', model, dsp}, {t:'audio', rate:12000, pcm}, {t:'frame', w, h, bits, fields}, {t:'stat', ...}, {t:'saved', settings}, {t:'cat', bytes}, {t:'error', text}
 // No network, no SharedArrayBuffer. The firmware and settings arrive from the page; nothing leaves this worker except to the page.
@@ -42,13 +42,14 @@ onmessage=async({data:d})=>{ try { switch(d.t){
   case 'load': { clearInterval(timer); const bin=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0)),m=await WebAssembly.compile(bin),imp={}; for(const i of WebAssembly.Module.imports(m)) (imp[i.module]??={})[i.name]=()=>0;
     E=(await WebAssembly.instantiate(m,imp)).exports; E._initialize?.(); const img=new Uint8Array(d.image); if(img.length!==0x40000) throw Error('The firmware image must be 256 KB.');
     model=d.model==='HX'?'HX':'SAT'; dspOn=d.dsp!==false; new Uint8Array(E.memory.buffer).set(img,E.e_rom()); const ee=new Uint8Array(E.memory.buffer,E.e_ee(),16384); ee.fill(255); if(d.settings) ee.set(new Uint8Array(d.settings).subarray(0,8192));
-    E.e_reset(model==='HX'?1:0,dspOn?1:0); E.e_run(1000000); drain(); seq=-1; held={}; off=false; paused=false; last=performance.now(); debt=0; timer=setInterval(tick,16); send({t:'ready',model,dsp:dspOn}); break; }
+    E.e_reset(model==='HX'?1:0,dspOn?1:0); E.e_run(1000000); E.e_pot8(86,Math.min(255,Math.round(vol*255/200))); drain(); seq=-1; held={}; off=false; paused=false; last=performance.now(); debt=0; timer=setInterval(tick,16); send({t:'ready',model,dsp:dspOn}); break; }
   case 'key': { const c=KEYS[d.k]||(d.k&&d.k.length===1?d.k:null); if(!c||!E) break; if(d.down){ held[d.k]={at:E.e_ms(),long:0}; E.e_key(c.charCodeAt(0),49); } else { delete held[d.k]; E.e_key(c.charCodeAt(0),48); } break; }
   case 'encoder': if(E) E.e_dial(d.steps|0); break;
   case 'knob': if(E) E.e_knob(d.steps|0); break;            // MULTI/CH encoder: panel letter T (measured)
   case 'rit': if(E) E.e_rit(d.steps|0); break;              // RIT/XIT encoder: panel letter U (measured, 10 Hz a step)
   case 'pot': if(E&&POTS[d.k]) E.e_pot(POTS[d.k].charCodeAt(0),Math.max(0,Math.min(1023,d.v|0))); break;   // {t:'pot', k:'IFSHIFT', v:0..1023}, 512 = centre
-  case 'volume': vol=d.v; break;
+  case 'volume': vol=d.v; if(E) E.e_pot8(86,Math.min(255,Math.round(d.v*255/200))); break;   // page volume + the firmware's AF pot 'V' (CAT AG)
+  case 'sql': if(E) E.e_pot8(87,Math.max(0,Math.min(255,d.v|0))); break;                       // SQL pot 'W' (CAT SQ), 0..255
   case 'rx': rxIn(d.pcm); break;
   case 'iq': rxIn(iqToAudio(d.iq,d.sb)); break;     // {t:'iq', iq:Float32Array|Int16Array I,Q,I,Q.. 48 kHz, sb:'usb'|'lsb'}
   case 'ptt': if(E) E.e_pin(6,7,d.down?1:0); break;   // PTT = P6.7 high (measured: TS-480SAT keys, the HX does not yet: an interlock is open)

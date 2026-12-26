@@ -19,7 +19,7 @@ void X(e_reset)(int hx,int dsp){ alive_at=0; real_dsp=dsp; dsp_frame_cb=frame_cb
 void X(e_pin)(int p,int b,int v){ set_pin(p,b,v); }
 int X(e_tx)(void){ return rd8(0xfff6bb); }   /* firmware's transmit flag (measured, H'FFF6BB) */
 void X(e_rx)(int c,int b){ u8 x=b; sci_rx(c,&x,1); }
-void X(e_key)(int k,int v){ panel_key(k,v); } void X(e_dial)(int n){ panel_dial(n); } void X(e_knob)(int n){ panel_multi(n); } void X(e_rit)(int n){ panel_knob(n); } void X(e_pot)(int k,int v){ panel_pot((char)k,v); }
+void X(e_key)(int k,int v){ panel_key(k,v); } void X(e_dial)(int n){ panel_dial(n); } void X(e_knob)(int n){ panel_multi(n); } void X(e_pot8)(int k,int v){ panel_pot8((char)k,v); } void X(e_rit)(int n){ panel_knob(n); } void X(e_pot)(int k,int v){ panel_pot((char)k,v); }
 /* panel keep-alive (stand-in): the main CPU sends display changes to the panel only while the panel has talked within the last ~2 s (measured: silent from
    1.47 s after power-on without panel traffic; with any panel line every 0.3 s every meter change goes out at once). What the real panel sends when idle is
    not known; we send "S0000" (zero dial pulses, no effect) every 250 ms of emulated time after 1.5 s. */

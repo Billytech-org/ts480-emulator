@@ -30,6 +30,8 @@ with sync_playwright() as p:
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'pot',k:'IFSHIFT',v:0}); }"); pg.wait_for_timeout(600)
         pg.evaluate("()=>w.postMessage({t:'cat',bytes:[...'IS;'].map(c=>c.charCodeAt(0))})"); pg.wait_for_timeout(1000)
         c = pg.evaluate('CAT'); check('IF SHIFT pot', c == 'IS-1100;', c)
+        pg.evaluate("()=>{ CAT=''; w.postMessage({t:'sql',v:64}); setTimeout(()=>w.postMessage({t:'cat',bytes:[...'AG0;SQ0;'].map(c=>c.charCodeAt(0))}),400); }"); pg.wait_for_timeout(1500)
+        c = pg.evaluate('CAT'); check('AF and SQL pots (CAT AG, SQ)', c == 'AG0128;SQ0064;', c)
         pg.dispatch_event('#radio [data-k=AT]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=AT]', 'pointerup'); pg.wait_for_timeout(600)
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'AC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1000)
         c = pg.evaluate('CAT'); check('AT key (SAT)', c == 'AC010;', c)

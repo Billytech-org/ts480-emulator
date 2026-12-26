@@ -16,7 +16,7 @@ extern int board_hx; void board_model(int hx);   /* 0 = TS-480SAT (100 W, tuner)
 int panel_len(const u8*msg);               /* payload bytes of a panel message, -1 = until 0D */
 extern u8 panel_field[128][16]; extern int panel_seq;   /* last payload per main->panel field id, count of messages */
 void panel_key(char cmd, char v);          /* panel stand-in: key cmd, v '1' press '0' release '3' held */
-void panel_dial(int steps); void panel_knob(int steps); void panel_multi(int steps); void panel_pot(char k,int v);
+void panel_dial(int steps); void panel_knob(int steps); void panel_multi(int steps); void panel_pot8(char k,int v); void panel_pot(char k,int v);
                        /* byte completed by the H8S */
 extern u8 pin_in[16];                      /* external level per port (1..G -> 1..16-1) */
 extern u16 adc_in[4][8];                   /* [mux ADC2:ADC1][channel] 10-bit */
