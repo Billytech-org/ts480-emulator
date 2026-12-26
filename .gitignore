@@ -1,0 +1,16 @@
+# Anything Kenwood: users supply their own, it never enters this repository
+/local/
+/firmware/
+*.exe
+*.zip
+*.cab
+*.hdr
+*.bin
+# build output
+/engine/ts480emu
+/engine/engine.wasm
+/engine/dsp_test
+/dist/
+*.o
+__pycache__/
+/windows/build/

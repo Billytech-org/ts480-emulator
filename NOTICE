@@ -1,0 +1,9 @@
+TS-480 emulator
+Copyright (c) 2026 Billy G. Alexander and the TS-480 emulator contributors. MIT licence, see LICENSE.
+The H8S CPU core comes from the TS-2000 emulator by the same authors (MIT).
+
+Nothing in this repository comes from Kenwood: no firmware, updater, manual, picture, logo or font. Users load
+their own copy of Kenwood's firmware updater.
+
+Kenwood and TS-480 are trademarks of JVCKENWOOD Corporation, used only to say which radio this program emulates.
+This project is not affiliated with, endorsed by or supported by JVCKENWOOD.

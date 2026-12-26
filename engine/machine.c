@@ -1,0 +1,171 @@
+/* H8S/2338 on-chip peripherals + TS-480 board (TX-RX unit X57). Started from the TS-2000 model (H8S/2633); differences are being measured.  Everything here is derived from the
+   published pin tables and from how the firmware uses the registers. */
+#include "machine.h"
+#include <string.h>
+#ifndef TS480_WEB
+#include <stdio.h>
+#include <stdlib.h>
+#define TRACE(...) fprintf(stderr,__VA_ARGS__)
+#else
+#define TRACE(...) ((void)0)
+#endif
+u8 rom[0x40000], ram[0x4000], hiram[64]; u64 ext_hits; u32 ext_last; static u8 io[0x10000];
+#define IO(a) io[(a)&0xffff]
+#define IO16(a) (IO(a)<<8|IO((a)+1))
+u8 pin_in[16]; u16 adc_in[4][8]; u8 latch_out[5], latch_in[2]; u8 eeprom[16384]; int ee_dirty;
+u16 dspmem[2][65536]; int trace_io, trace_hpi; u64 irq_count[256]; TxFn sci_tx, latch_cb; void (*beep_cb)(void);
+int machine_stop; int hw_irq(void);
+/* payload length of a message to the panel CPU. A value may itself be 0D, so messages cannot be cut at the first 0D. -1: text, ends at 0D */
+int panel_len(const u8*m){ switch(m[0]){ case 0x10: case 0x11: return 0; case 0x3f: case 0x8f: return 4; case 0x3c: case 0x8c: case 0x3e: case 0x53: case 0x56: case 0x71: case 0x7a: case 0xc0: return 2; case 0x7f: return 8; case 0x3d: case 0x8d: return 9; case 0x62: return m[1]==0xff?1:8; case 0x78: return -1; }
+  return m[0]>=0x30?1:-1; }
+u8 io_get(u32 a){ return IO(a); }
+/* ---- ports ---- */
+static const u16 DRA[16]={0xff0f,0xff00,0xff01,0xff02,0,0xff04,0xff05,0xff06,0xff07,0xff08,0xff09,0xff0a,0xff0b,0xff0c,0xff0d,0xff0e};
+static const u16 DDRA[16]={0xfe3f,0xfe30,0xfe31,0xfe32,0,0xfe34,0xfe35,0xfe36,0xfe37,0xfe38,0xfe39,0xfe3a,0xfe3b,0xfe3c,0xfe3d,0xfe3e};
+static u8 port_pins(int p){ u8 d=DDRA[p]?IO(DDRA[p]):0, o=DRA[p]?IO(DRA[p]):0; return (o&d)|(pin_in[p]&~d); }
+static u8 irqflag_lvl; /* unused bits for level IRQs */
+static void irq_edge(int n,int old,int nw){ int s=(IO16(0xfe12)>>(2*n))&3; if(s==1&&old&&!nw||s==2&&!old&&nw||s==3&&old!=nw) IO(0xfe15)|=1<<n; }
+void set_pin(int port,int bit,int v){ hw_poke(); int o=pin_in[port]>>bit&1; if(v)pin_in[port]|=1<<bit; else pin_in[port]&=~(1<<bit);
+  if(port==P1&&bit==4)irq_edge(0,o,v); if(port==PF&&bit==3)irq_edge(3,o,v); if(port==P3&&bit==2)irq_edge(4,o,v); if(port==P3&&bit==5)irq_edge(5,o,v); (void)irqflag_lvl; }
+/* ---- EEPROM AT25640 (8 KB SPI, IC202): CS=P1.5 (EEN, low=selected) SCK=P1.3 (ECK) SI=P1.2 (ESI) SO=P1.4 (EDA). Bit-banged by the firmware. ---- */
+#define EESZ 8192
+static struct { int cs,sck,bits,phase,cmd,wel; u16 addr; u8 sh,out; } ee;
+static void ee_byte(u8 b){ if(ee.phase==0){ ee.cmd=b; ee.phase=1; if(b==6)ee.wel=1; if(b==4)ee.wel=0; if(b==5)ee.out=ee.wel<<1; }
+  else if(ee.cmd==2||ee.cmd==3){ if(ee.phase==1){ee.addr=b<<8;ee.phase=2;} else if(ee.phase==2){ee.addr=(ee.addr|b)&(EESZ-1);ee.phase=3; if(ee.cmd==3)ee.out=eeprom[ee.addr];}
+    else if(ee.cmd==3){ ee.addr=(ee.addr+1)&(EESZ-1); ee.out=eeprom[ee.addr]; }
+    else if(ee.wel){ eeprom[ee.addr]=b; ee_dirty=1; ee.addr=(ee.addr&~31)|((ee.addr+1)&31); } } }
+static void ee_update(void){ u8 p=IO(0xff00); int cs=!(p>>5&1), sck=p>>3&1, si=p>>2&1;
+  if(cs&&!ee.cs){ ee.bits=ee.phase=0; ee.cmd=0; }
+  if(!cs&&ee.cs&&ee.cmd==2&&ee.phase==3) ee.wel=0;
+  if(cs){ if(sck&&!ee.sck){ ee.sh=ee.sh<<1|si; if(++ee.bits==8){ ee.bits=0; ee_byte(ee.sh); } }
+          if(!sck&&ee.sck){ if(ee.out>>(7-ee.bits)&1) pin_in[1]|=0x10; else pin_in[1]&=~0x10; } }
+  ee.cs=cs; ee.sck=sck; }
+/* ---- DSP host ports (C5402 8-bit HPI): A0=HBIL A1,A2=HCNTL A3=read ---- */
+static struct { u16 a,c,d; u8 hi; } hpi[2]; int hpi_boots; u16 dsp_entry; u64 hpi_writes;
+/* DSP2 flash tables (IC504) are not in the updater: load the labelled reconstruction, or a real dump if one is ever made */
+#ifndef TS480_WEB
+int dsp2_load_tables(const char*fn){ FILE*f=fopen(fn,"r"); if(!f)return 0; char l[1024]; int n=0; while(fgets(l,sizeof l,f)){ if(l[0]=='#')continue; char*c=strtok(l," \n"); if(!c)continue; u32 a=strtoul(c,0,16); strtok(0," \n"); strtok(0," \n");
+    while((c=strtok(0," \n"))){ u32 v=strtoul(c,0,10); dspmem[1][a++&0xffff]=v>>16; dspmem[1][a++&0xffff]=v; } n++; } fclose(f); return n; }
+#endif
+static void dsp_boot(void){ dspmem[0][0x63]=dspmem[1][0x63]=0x3120; dspmem[0][0x62]=0x6769; dspmem[1][0x62]=0x7904; }
+static u16 hpi_rw(int n,int cn,int rd,u16 v){ if(cn==0){ if(!rd)hpi[n].c=v; return hpi[n].c|8; } if(cn==2){ if(!rd)hpi[n].a=v; return hpi[n].a; }
+  if(cn==1&&!rd) hpi[n].a++; if(!rd){ hpi_writes++; dspmem[n][hpi[n].a]=v; if(n==0&&hpi[n].a==0x7f&&v){ hpi_boots++; dsp_entry=v; dspmem[0][0x60]=0x3310; } /* C5402 HPI boot: entry written to 007F; stand-in for Kenwood's DSP code: say ready */ if(trace_hpi) TRACE("[%.6f] DSP%d[%04x]=%04x pc=%05x\n",(double)cpu.cyc/CLK,n+1,hpi[n].a,v,cpu.pc); return v; }
+  v=dspmem[n][hpi[n].a]; if(trace_hpi>1) TRACE("[%.6f] rd DSP%d[%04x]=%04x pc=%05x\n",(double)cpu.cyc/CLK,n+1,hpi[n].a,v,cpu.pc); if(cn==1)hpi[n].a++; return v; }
+static u8 ext_rd(u32 a){ int n=a>>21; if(n==1||n==2){ static u16 l[2]; int cn=a>>1&3; if(!(a&1)) l[n-1]=hpi_rw(n-1,cn,1,0), hpi[n-1].d=l[n-1]; return a&1?l[n-1]:l[n-1]>>8; }
+  if(a==0x800001)return latch_in[0]; if(a==0x800002)return latch_in[1]; return 0xff; }
+static void ext_wr(u32 a,u8 v){ int n=a>>21; if(n==1||n==2){ if(!(a&1)) hpi[n-1].hi=v; else hpi_rw(n-1,a>>1&3,0,hpi[n-1].hi<<8|v); return; }
+  if((a&0xffff00)==0xa00000){ for(int i=0;i<5;i++) if(a>>i&1){ if(trace_io&&latch_out[i]!=v) TRACE("[%.6f] LATCH%d %02x->%02x pc=%05x\n",(double)cpu.cyc/CLK,i,latch_out[i],v,cpu.pc); if(latch_cb&&latch_out[i]!=v)latch_cb(i,v); latch_out[i]=v; } } }
+/* ---- SCI ---- */
+static const u16 SCB[4]={0xff78,0xff80,0xff88,0xfdd0};
+static struct { u8 q[8192]; int h,t; s32 rxc,txc; u8 sh; int busy; } sci[4];
+static int bitcyc(int c){ return 32*(1<<(2*(IO(SCB[c])&3)))*(IO(SCB[c]+1)+1); }
+static int framecyc(int c){ u8 m=IO(SCB[c]); return bitcyc(c)*(1+((m&0x40)?7:8)+!!(m&0x20)+1+!!(m&8)); }
+void sci_rx(int c,const u8*p,int n){ while(n--){ int nh=(sci[c].h+1)&8191; if(nh==sci[c].t)return; hw_poke(); if(sci[c].h==sci[c].t&&sci[c].rxc<=0)sci[c].rxc=framecyc(c); sci[c].q[sci[c].h]=*p++; sci[c].h=nh; } }
+int sci_rx_pending(int c){ return (sci[c].h-sci[c].t)&8191; }
+static void sci_tick(int c,int dc){ u8 scr=IO(SCB[c]+2), *ssr=&IO(SCB[c]+4);
+  if(sci[c].busy){ sci[c].txc-=dc; if(sci[c].txc<=0){ sci[c].busy=0; if(sci_tx)sci_tx(c,sci[c].sh); if(*ssr&0x80)*ssr|=4; } }
+  if(!sci[c].busy&&(scr&0x20)&&!(*ssr&0x80)){ sci[c].sh=IO(SCB[c]+3); sci[c].busy=1; sci[c].txc=framecyc(c); *ssr=(*ssr|0x80)&~4; }
+  if(sci[c].h!=sci[c].t&&(scr&0x10)){ sci[c].rxc-=dc; if(sci[c].rxc<=0){ if(*ssr&0x40){ sci[c].rxc=bitcyc(c); }  /* model flow control: hold rather than overrun */
+      else { IO(SCB[c]+5)=sci[c].q[sci[c].t]; sci[c].t=(sci[c].t+1)&8191; *ssr|=0x40; sci[c].rxc=framecyc(c); } } } }
+/* ---- TPU ---- */
+static const u16 TB[6]={0xff10,0xff20,0xff30,0xfe80,0xfe90,0xfea0}; static u32 tacc[6];
+static const u16 TD[6][8]={{1,4,16,64,0,0,0,0},{1,4,16,64,0,0,256,0},{1,4,16,64,0,0,0,1024},{1,4,16,64,0,1024,256,4096},{1,4,16,64,0,0,1024,0},{1,4,16,64,0,0,256,0}};
+static void tpu_tick(int c,int dc){ if(!(IO(0xfeb0)>>c&1))return; u16 b=TB[c]; u8 tcr=IO(b); int d=TD[c][tcr&7]; if(!d)return; tacc[c]+=dc; u32 n=tacc[c]/d; if(!n)return; tacc[c]%=d;
+  u32 cnt=IO16(b+6), old=cnt; cnt+=n; u8*tsr=&IO(b+5); int ng=(c==0||c==3)?4:2, clr=tcr>>5&7; int per=0x10000;
+  int cg = clr==1?0:clr==2?1:clr==5?2:clr==6?3:-1; if(cg>=0){ int g=IO16(b+8+2*cg); if(old<=(u32)g) per=g+1; }
+  for(int i=0;i<ng;i++){ u32 g=IO16(b+8+2*i); if((old<g&&cnt>=g)||(cnt>=(u32)per&&g<=cnt-per)) *tsr|=1<<i; }
+  if(cnt>=(u32)per){ if(per==0x10000)*tsr|=0x10; cnt=(cnt-per)%per; } IO(b+6)=cnt>>8; IO(b+7)=cnt; }
+/* ---- 8-bit timers, two pairs ---- */
+static const u16 MB[2]={0xff68,0xfdc0}; static u32 macc[2][2];
+static int tmr_one(u16 b,int i,int n){ int ov=0; u8 tcr=IO(b+i); while(n--){ u8 c=IO(b+8+i); if((tcr>>3&3)==1&&c==IO(b+4+i))c=0; else if((tcr>>3&3)==2&&c==IO(b+6+i))c=0; else if(++c==0){IO(b+2+i)|=0x20;ov++;} IO(b+8+i)=c; if(c==IO(b+4+i))IO(b+2+i)|=0x40; if(c==IO(b+6+i))IO(b+2+i)|=0x80; } return ov; }
+/* counters jump straight to just before the next compare match or overflow, then take single steps across it */
+static u32 dist(u32 c,u32 t,u32 m){ u32 d=(t-c)&m; return d?d:m+1; }
+static u32 tmr_gap(u16 b,int i,int wide){ u32 m=wide?0xffff:0xff, c=wide?IO16(b+8):IO(b+8+i), a=wide?IO16(b+4):IO(b+4+i), z=wide?IO16(b+6):IO(b+6+i), d=dist(c,a,m), e=dist(c,z,m); if(e<d)d=e; e=dist(c,0,m); if(e<d)d=e; if(c==a||c==z)d=1; return d; }
+static const int TMD[4]={0,8,64,8192};
+static void tmr_tick(int p,int dc){ u16 b=MB[p]; int c0=IO(b)&7,c1=IO(b+1)&7;
+  if(c0==4){ if(c1<1||c1>3)return; macc[p][1]+=dc; u32 n=macc[p][1]/TMD[c1]; macc[p][1]%=TMD[c1]; int clr=IO(b)>>3&3;   /* 16-bit cascade */
+    while(n){ u32 g=tmr_gap(b,0,1), c=IO16(b+8); if(g>1&&n>1){ u32 k=g-1<n?g-1:n-1; c+=k; n-=k; IO(b+8)=c>>8; IO(b+9)=c; continue; } n--;
+      if(clr==1&&c==(u32)IO16(b+4))c=0; else if(clr==2&&c==(u32)IO16(b+6))c=0; else c=(c+1)&0xffff,(c||(IO(b+2)|=0x20)); IO(b+8)=c>>8;IO(b+9)=c; if(c==(u32)IO16(b+4))IO(b+2)|=0x40; if(c==(u32)IO16(b+6))IO(b+2)|=0x80; } return; }
+  for(int i=0;i<2;i++){ int k=i?c1:c0; if(k<1||k>3)continue; macc[p][i]+=dc; u32 n=macc[p][i]/TMD[k]; macc[p][i]%=TMD[k]; while(n){ u32 g=tmr_gap(b,i,0); if(g>1&&n>1){ u32 q=g-1<n?g-1:n-1; IO(b+8+i)+=q; n-=q; continue; } n--; tmr_one(b,i,1); } } }
+/* ---- ADC ---- */
+static s32 adct;
+static void adc_tick(int dc){ u8*cs=&IO(0xff98); if(!(*cs&0x20)||(adct-=dc)>0)return; int mux=IO(0xff0a)&3, ch=*cs&15; int lo=ch,hi=ch; if(*cs&0x10)lo=ch&~3;
+  for(int i=lo;i<=hi;i++){ u16 v=i<8?adc_in[mux][i]<<6:0; IO(0xff90+2*(i&3))=v>>8; IO(0xff91+2*(i&3))=v; } *cs|=0x80; if(!(*cs&0x10))*cs&=~0x20; else adct=266*(hi-lo+1); }
+static void hw_tick(int dc){ for(int i=0;i<4;i++)sci_tick(i,dc); for(int i=0;i<6;i++)tpu_tick(i,dc); tmr_tick(0,dc); tmr_tick(1,dc); adc_tick(dc); }
+/* ---- event clock: peripherals are brought up to date only when something is due or a register is touched ---- */
+static u64 synced; static u32 due; static int look;   /* look: interrupt lines may have changed */
+static u32 next_event(void){ u32 n=100000; 
+#define MINI(x) do{ s64 q=(x); if(q<1)q=1; if(q<n)n=q; }while(0)
+  for(int c=0;c<4;c++){ if(sci[c].busy)MINI(sci[c].txc); else if((IO(SCB[c]+2)&0x20)&&!(IO(SCB[c]+4)&0x80))MINI(1); if(sci[c].h!=sci[c].t&&(IO(SCB[c]+2)&0x10))MINI(sci[c].rxc); }
+  for(int c=0;c<6;c++){ if(!(IO(0xfeb0)>>c&1))continue; u16 b=TB[c]; u8 tcr=IO(b); int d=TD[c][tcr&7]; if(!d)continue; u32 cnt=IO16(b+6); int ng=(c==0||c==3)?4:2,clr=tcr>>5&7,per=0x10000,cg=clr==1?0:clr==2?1:clr==5?2:clr==6?3:-1; if(cg>=0){ int g=IO16(b+8+2*cg); if(cnt<=(u32)g)per=g+1; }
+    u32 k=per-cnt; for(int i=0;i<ng;i++){ u32 g=IO16(b+8+2*i); if(g>cnt&&g-cnt<k)k=g-cnt; } MINI((s64)k*d-tacc[c]); }
+  for(int p=0;p<2;p++){ u16 b=MB[p]; int c0=IO(b)&7,c1=IO(b+1)&7; if(c0==4){ if(c1>=1&&c1<=3)MINI((s64)tmr_gap(b,0,1)*TMD[c1]-macc[p][1]); } else for(int i=0;i<2;i++){ int k=i?c1:c0; if(k>=1&&k<=3)MINI((s64)tmr_gap(b,i,0)*TMD[k]-macc[p][i]); } }
+  if(IO(0xff98)&0x20)MINI(adct); return n; }
+static void sync(void){ u32 d=cpu.cyc-synced; if(d){ synced=cpu.cyc; hw_tick(d); look=1; due=due>d?due-d:0; } }
+void hw_poke(void){ due=0; look=1; }
+void machine_run(u64 end){ static u8 xr,cc; while(cpu.cyc<end){ if(cpu.sleeping){ u64 t=synced+due; cpu.cyc= t>cpu.cyc?(t<end?t:end):cpu.cyc+1; } else h8s_step(); if(machine_stop)return;
+    if(cpu.cyc-synced>=due){ sync(); due=next_event(); } if(look||cpu.exr!=xr||cpu.ccr!=cc){ if(look||cpu.exr!=xr||((cpu.ccr^cc)&IF_)) { look=0; hw_irq(); } xr=cpu.exr; cc=cpu.ccr; } } }
+/* ---- interrupt controller ---- */
+static int best,bestp;
+static inline void req(int on,int vec,int pri){ if(on&&(pri>bestp||(pri==bestp&&vec<best))){best=vec;bestp=pri;} }
+#define HI(a) (IO(a)>>4&7)
+#define LO(a) (IO(a)&7)
+int hw_irq(void){ best=0; bestp=intm2?(cpu.exr&7):((cpu.ccr&IF_)?99:0); int b0=bestp; if(!intm2&&!b0) bestp=-1; b0=bestp;
+  u8 q=IO(0xfe15)&IO(0xfe14); if(q){ static const u8 pr[8][2]={{0,1},{0,0},{1,1},{1,1},{1,0},{1,0},{2,1},{2,1}}; for(int i=0;i<8;i++) req(q>>i&1,16+i,pr[i][1]?HI(0xfec0+pr[i][0]):LO(0xfec0+pr[i][0])); }
+  { u8 c=IO(0xff98); req((c&0xc0)==0xc0,28,LO(0xfec4)); }
+  static const u8 tv[6]={32,40,44,48,56,60}; for(int c=0;c<6;c++){ u8 f=IO(TB[c]+4)&IO(TB[c]+5)&0x1f; if(!f)continue; int p=(c&1)?LO(0xfec5+c/2):HI(0xfec5+c/2); for(int i=0;i<4;i++)req(f>>i&1,tv[c]+i,p); req(f>>4&1,tv[c]+((c==0||c==3)?4:2),p); }
+  static const u8 mv[4]={64,68,92,96}; for(int i=0;i<4;i++){ u16 b=MB[i>>1]; u8 f=IO(b+(i&1))&IO(b+2+(i&1))&0xe0; if(!f)continue; int p=i==0?HI(0xfec8):i==1?LO(0xfec8):HI(0xfecb); req(f&0x40,mv[i],p); req(f&0x80,mv[i]+1,p); req(f&0x20,mv[i]+2,p); }
+  static const u8 sv[4]={80,84,88,120}; for(int c=0;c<4;c++){ u8 r=IO(SCB[c]+2), s=IO(SCB[c]+4); int p=c==0?LO(0xfec9):c==1?HI(0xfeca):c==2?LO(0xfeca):HI(0xfece);
+    req((r&0x40)&&(s&0x38),sv[c],p); req((r&0x40)&&(s&0x40),sv[c]+1,p); req((r&0x80)&&(s&0x80),sv[c]+2,p); req((r&4)&&(s&4),sv[c]+3,p); }
+  if(!best)return 0; irq_count[best]++;
+  if(best>=16&&best<24&&(IO16(0xfe12)>>(2*(best-16))&3)) IO(0xfe15)&=~(1<<(best-16));  /* edge-sensed: cleared on acceptance */
+  h8s_exception(best,bestp); return 1; }
+/* H8S/2338 register address -> the internal model's address (the model keeps the H8S/2633 layout it was written for).
+   Source: Hitachi H8S/2339, H8S/2338 Series Reference Manual ADE-602-162A, register list. */
+static u32 x2338(u32 a){ a&=0xffff;
+  if(a>=0xffd0) return a-0xffd0+0xff10;             /* TPU0..2 */
+  if(a==0xffc0) return 0xfeb0;                      /* TSTR */
+  if(a==0xffc1) return 0xfeb1;                      /* TSYR */
+  if(a>=0xffb0&&a<=0xffb9) return a-0xffb0+0xff68;  /* TMR0/1 */
+  if(a>=0xfeb0&&a<=0xfebf) return a-0xfeb0+0xfe30;  /* DDR */
+  if(a>=0xff60&&a<=0xff6f) return a-0xff60+0xff00;  /* DR */
+  if(a>=0xff50&&a<=0xff5f) return a-0xff50+0xffb0;  /* PORT */
+  if(a>=0xfec4&&a<=0xfece) return a-4;              /* IPRA..K */
+  if(a==0xff2c||a==0xff2d) return a-0xff2c+0xfe12;  /* ISCR */
+  if(a==0xff2e) return 0xfe14; if(a==0xff2f) return 0xfe15;   /* IER ISR */
+  if(a==0xff39) return 0xfde5; if(a==0xff3b) return 0xfde7;   /* SYSCR MDCR */
+  if((a>=0xff00&&a<=0xff3f)||(a>=0xfe30&&a<=0xfe3f)||(a>=0xfec0&&a<=0xfecf)||(a>=0xfe10&&a<=0xfe17)||a==0xfde5||a==0xfde7||(a>=0xff68&&a<=0xff71)||(a>=0xffb0&&a<=0xffbf)||(a>=0xfdc0&&a<=0xfdd7)||a==0xfeb0||a==0xfeb1) return a-0x1000;  /* park */
+  return a; }
+/* ---- on-chip register bus ---- */
+u32 io_seen[0x10000/32]; u32 io_rpc[0x10000],io_wpc[0x10000];
+static u8 io_rd(u32 a){ a&=0xffff; io_seen[a>>5]|=1u<<(a&31); if(!io_rpc[a])io_rpc[a]=cpu.pc|0x1000000; if(a<0xffb0||a>0xffbf) sync(); switch(a){
+  case 0xffb0: case 0xffb1: case 0xffb2: case 0xffb4: case 0xffb5: case 0xffb6: case 0xffb7: case 0xffb8: return port_pins(a-0xffaf); case 0xffb3: return pin_in[4];
+  case 0xffb9: case 0xffba: case 0xffbb: case 0xffbc: case 0xffbd: case 0xffbe: return port_pins(10+a-0xffb9); case 0xffbf: return port_pins(0);
+  case 0xfde7: return 0x86; /* MDCR: mode 6 */ }
+  return IO(a); }
+static void io_wr(u32 a,u8 v){ a&=0xffff; io_seen[a>>5]|=1u<<(a&31); if(!io_wpc[a])io_wpc[a]=cpu.pc|0x1000000; sync(); hw_poke(); u8 o=IO(a); if(a>=0xffb0&&a<=0xffbf)return;
+  for(int c=0;c<4;c++){ if(a==(u32)SCB[c]+4){ IO(a)=(o&v&0xf8)|(o&6)|(v&1); if(!(IO(a)&0x80))IO(a)&=~4; return; } if(a==(u32)SCB[c]+5)return; if(a==(u32)SCB[c]+2&&!(v&0x20))IO(a+2)|=0x84; }
+  for(int c=0;c<6;c++) if(a==(u32)TB[c]+5){ IO(a)=(o&v&0x3f)|(o&0xc0); return; }
+  if(a==0xff6a||a==0xff6b||a==0xfdc2||a==0xfdc3){ IO(a)=(o&v&0xe0)|(v&0x1f); return; }
+  if(a==0xfe15){ IO(a)=o&v; return; }
+  if(a>=0xff90&&a<0xff98)return;
+  if(a==0xff98){ IO(a)=(o&v&0x80)|(v&0x7f); if((v&0x20)&&!(o&0x20))adct=266; return; }
+  IO(a)=v;
+  if(a==0xfde5) intm2=(v>>4&3)==2;
+  if(a==0xff00) ee_update(); (void)dsp_boot;
+  if(trace_io>1&&o!=v&&((a>=0xff00&&a<=0xff0f)||(a>=0xfe30&&a<=0xfe3f))) TRACE("[%.6f] IO %04x %02x->%02x pc=%05x\n",(double)cpu.cyc/CLK,a,o,v,cpu.pc); }
+u8 rd8(u32 a){ a&=0xffffff; if(a<0x40000)return rom[a]; if(a>=0xffdc00&&a<0xfffc00)return ram[a-0xffdc00]; cpu.cyc++; if(a>=0xfff800)return io_rd(x2338(a)); cpu.cyc+=2; ext_hits++; ext_last=a; return ext_rd(a); }
+u32 watch_lo=1,watch_hi=0; int watch_n=40;
+void wr8(u32 a,u8 v){ 
+#ifndef TS480_WEB
+  if(a>=watch_lo&&a<=watch_hi&&watch_n>0){ watch_n--; printf("[%.6f] W %06x=%02x pc=%05x ret=%02x%02x%02x\n",(double)cpu.cyc/CLK,a,v,cpu.pc,ram[(cpu.er[7]-0xffdc00+1)&0x1fff],ram[(cpu.er[7]-0xffdc00+2)&0x1fff],ram[(cpu.er[7]-0xffdc00+3)&0x1fff]); } 
+#endif
+  a&=0xffffff; if(a>=0xffdc00&&a<0xfffc00){ram[a-0xffdc00]=v;return;} cpu.cyc++; if(a>=0xfff800){io_wr(x2338(a),v);return;} cpu.cyc+=2; ext_hits++; ext_last=a; if(a>=0x40000)ext_wr(a,v); }
+u16 rd16(u32 a){ a&=0xfffffe; cpu.cyc++; return rd8(a)<<8|rd8(a+1); }
+void wr16(u32 a,u16 v){ a&=0xfffffe; cpu.cyc++; wr8(a,v>>8); wr8(a+1,v); }
+void hw_reset(void){ memset(io,0,sizeof io); for(int c=0;c<4;c++){ IO(SCB[c]+1)=0xff; IO(SCB[c]+3)=0xff; IO(SCB[c]+4)=0x84; } for(int i=0;i<15;i++)IO(0xfec0+i)=0x77; for(int c=0;c<6;c++){ IO(TB[c]+5)=0xc0; IO(TB[c]+4)=0x40; for(int i=8;i<((c==0||c==3)?16:12);i++)IO(TB[c]+i)=0xff; }
+  for(int p=0;p<2;p++)for(int i=4;i<8;i++)IO(MB[p]+i)=0xff; IO(0xfde5)=1; IO(0xfed0)=0xff; IO(0xfed1)=0xff; intm2=0; memset(&ee,0,sizeof ee); memset(sci,0,sizeof sci); adct=0; h8s_reset(); synced=cpu.cyc; due=0; look=1; machine_stop=0; }
+/* idle board: nothing pressed, thermistors cool, K-type strap */
+void board_defaults_ts2k(void);
+void board_defaults(void){ memset(pin_in,0xff,16); for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=512; }
+void board_defaults_ts2k(void){ memset(pin_in,0xff,16); pin_in[P9]=0xef; pin_in[PB]=0x7f; pin_in[P4]=0; latch_in[0]=0; latch_in[1]=4; for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=0; adc_in[3][5]=adc_in[2][5]=1023; for(int m=0;m<4;m++)adc_in[m][6]=900; /* mux 3..0 = MPU/THHF, MDN/THU, ALC/TH12, -/TEST; keys pulled up, NTC thermistors cool */ }
