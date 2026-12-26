@@ -119,10 +119,12 @@ with sync_playwright() as p:
         tap('MENU')
         try: pg.wait_for_function("()=>/^\\d\\d$/.test(String.fromCharCode(...(F[':']||[])))", timeout=8000)
         except Exception: pass
-        m_in = pg.evaluate("()=>String.fromCharCode(...(F[':']||[]))"); tap('MENU')
+        m_in = pg.evaluate("()=>String.fromCharCode(...(F[':']||[]))"); pg.wait_for_timeout(300)
+        m_lab = pg.evaluate("()=>{const e=document.querySelector('#t480-sub'); return e?e.textContent:''}"); tap('MENU')
         try: pg.wait_for_function("()=>!/^\\d\\d$/.test(String.fromCharCode(...(F[':']||[])))", timeout=8000)
         except Exception: pass
         m_out = pg.evaluate("()=>String.fromCharCode(...(F[':']||[]))")
+        check('face menu label (ours, manual menu list)', (m_lab == 'DIMMER') if m_in == '00' else bool(m_lab.strip()), repr(m_in) + ' ' + repr(m_lab))
         check('face MENU key (in and out)', m_in.isdigit() and len(m_in) == 2 and not m_out.strip().isdigit(), repr(m_in) + '->' + repr(m_out))
         ok = True
         for t in ['radio', 'franken', 'franken-real', 'night', 'olive', 'sand', 'arctic', 'hiviz']:

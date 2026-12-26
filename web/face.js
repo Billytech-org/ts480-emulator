@@ -102,6 +102,9 @@ function wire(){ const pt=e=>{ const r=svg.getBoundingClientRect(); return [(e.c
   post({t:'volume',v:vol}); }
 // display: fields from the main CPU (FINDINGS: '9' mode, ';' frequency, '<' sub field, '?' 'A' 'B' 'C' icon bytes, 'D' VFO, '2'/'4' MULTI function)
 const MODES={'1':'LSB','2':'USB','3':'CW','4':'FM','5':'AM','6':'FSK','7':'CW-R','9':'FSK-R'};
+// menu 00-60 short labels: our own words after the instruction manual's menu list. The main CPU does not send menu text (field '<' blank in menu mode, measured);
+// on the radio the panel's own program (not in the updater) presumably draws it. Value ranges by CAT EX (tools/menu_range.py, V1.02 = V1.07, SAT = HX).
+const MENUS=["DIMMER","KEY LITE","AUTO MD","DIAL ADJ","MULTI ST","ROUND","AM BC ST","MCH EDIT","SLOW SCN","SLOW WID","SCAN HLD","SCAN RES","BEEP LVL","SIDETONE","VGS PLAY","VGS ANN","VGS SPD","CW F SSB","RX EQ","TX EQ","TX FIL W","PWR CTRL","TOT","TX FREQ","TUNE PWR","AT HOLD","AT IN RX","EXT AT","LIN HF","LIN 50","VGS REC","VGS RPT","RPT TIME","KEY PRIO","CW PITCH","CW WEIGH","CW REV","BUG KEY","PADDLE","SSB CW","CW TUNE","FSK SHFT","FSK POL","FSK TONE","FM MIC","DATA FIL","DATA IN","DATA OUT","PF KEY","MIC PF1","MIC PF2","MIC PF3","MIC PF4","SPLIT TX","SPLIT WR","TX INHIB","COM BAUD","DTS POL","BUSY LO","APO","VOX SRC"];
 const on=(id,b)=>{ const e=svg&&svg.getElementById(id); if(e) e.classList.toggle('on',!!b); };
 function show(f){ if(!svg) return; const str=k=>String.fromCharCode(...(f[k]||[])), byte=k=>(f[k]||[0])[0]|0;
   const fq=str(';').padStart(8,' ').slice(-8); let lead=true;
@@ -114,7 +117,7 @@ function show(f){ if(!svg) return; const str=k=>String.fromCharCode(...(f[k]||[]
   const m=svg.getElementById('t480-mode'); m.textContent=MODES[str('9')]||''; on('t480-mode',m.textContent);
   const menu=str('2').trim()==='E'&&/^\d\d$/.test(str(':'));   // menu mode (MENU = 'G', measured): field ':' = menu number, '4' = value, '2' = 'E'
   const v=svg.getElementById('t480-vfo'); v.textContent=menu?'MENU '+str(':'):str(':').trim()?'M.CH '+str(':').trim():(d===0x82?'VFO B':d?'VFO A':''); on('t480-vfo',v.textContent);
-  const s=svg.getElementById('t480-sub'); s.textContent=str('<').trim(); on('t480-sub',s.textContent);
+  const s=svg.getElementById('t480-sub'); s.textContent=menu?(MENUS[+str(':')]||''):str('<').trim(); on('t480-sub',s.textContent);
   mc=parseInt(str('=').slice(0,2),10)||0; meter(mc);
   // second meter (MTR, field '>' 71/72/73, measured; 72 only with PROC on): last two digits of '='. 71 = ALC (A/D AYC at switch state 2, measured), 72 = COMP, 73 = SWR (provisional)
   const m2=svg.getElementById('t480-m2'), ms=({'71':'ALC','72':'COMP','73':'SWR'})[str('>').trim()]; m2.textContent=txs&&ms?ms+' '+(parseInt(str('=').slice(2,4),10)||0):''; on('t480-m2',m2.textContent);
