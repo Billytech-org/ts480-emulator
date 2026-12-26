@@ -37,7 +37,7 @@ static void mmr_wr(int a,u16 v){ switch(a){ case 0:c54.imr=v;return; case 1:c54.
   case 0x1d:c54.pmst=v;return; case 0x1e:c54.xpc=v;return; }
   if(a>=0x10&&a<=0x17){ c54.ar[a-0x10]=v; return; } M[a]=v; if(c54.io_wr) c54.io_wr(a,v); }
 u16 c54_rd(u16 a){ if(a<0x20) return mmr_rd(a); if(a<0x60&&c54.io_rd) return c54.io_rd(a); return M[a]; }
-void c54_wr(u16 a,u16 v){ if(a<0x60){ mmr_wr(a,v); return; } M[a]=v; }
+void c54_wr(u16 a,u16 v){ c54.nwr++; if(a<0x60){ mmr_wr(a,v); return; } M[a]=v; }
 static inline u16 prd(u16 a){ return M[a]; }   /* program space = the same RAM (OVLY), external program memory not modelled */
 static inline u16 fetch(void){ u16 w=prd(c54.pc); c54.pc++; c54.cyc++; return w; }
 /* ---- addressing ---- */
@@ -72,7 +72,7 @@ static s64 rnd(s64 v,int r){ return r? (v+0x8000)&~0xffffll : v; }
 static int cmpacc(s64 v,int c){ switch(c){ case 5:return v==0; case 4:return v!=0; case 6:return v>0; case 2:return v>=0; case 3:return v<0; case 7:return v<=0; } return 1; }
 static int cond(u8 c){ if(!c) return 1; if(c&0x40){ int b=c>>3&1; s64 v=*acc(b); int ok=1; if((c&7)&&!cmpacc(v,c&7)) ok=0;
     int o=c>>4&3; if(o==3){ int f=b?OVB:OVA; if(!(ST0&f)) ok=0; ST0&=~f; } else if(o==2){ int f=b?OVB:OVA; if(ST0&f) ok=0; } return ok; }
-  int ok=1,t=c>>4&3,cc=c>>2&3,bio=c&3; if(t==3&&!(ST0&TCb)) ok=0; if(t==2&&(ST0&TCb)) ok=0; if(cc==3&&!(ST0&Cb)) ok=0; if(cc==2&&(ST0&Cb)) ok=0; if(bio==3&&c54.bio) ok=0; if(bio==2&&!c54.bio) ok=0; return ok; }   /* BIO: true while the pin is low */
+  int ok=1,t=c>>4&3,cc=c>>2&3,bio=c&3; if(t==3&&!(ST0&TCb)) ok=0; if(t==2&&(ST0&TCb)) ok=0; if(cc==3&&!(ST0&Cb)) ok=0; if(cc==2&&(ST0&Cb)) ok=0; if(bio) c54.biopoll=1; if(bio==3&&c54.bio) ok=0; if(bio==2&&!c54.bio) ok=0; return ok; }   /* BIO: true while the pin is low */
 static void push(u16 v){ AR[8]--; c54_wr(AR[8],v); }
 static u16 pop(void){ u16 v=c54_rd(AR[8]); AR[8]++; return v; }
 /* delayed branches: the next two words execute first */
@@ -168,9 +168,9 @@ void c54_step(void){ u16 pc0=c54.pc, op=fetch(); int hi=op>>8, d, s; u16 a,w; s6
       case 8: case 9: s=op>>8&1; a=smem(op,1); w=fetch(); c54.t=c54_rd(a); *acc(s)=sat(s,*acc(s)+mul((s16)c54.t,(s16)prd(w))); return; /* MACP (single, no repeat increment) */
       case 10: case 11: s=op>>8&1; a=smem(op,1); w=fetch(); c54.t=c54_rd(a); *acc(s)=sat(s,*acc(s)+mul((s16)c54.t,(s16)prd(w))); c54_wr(a+1,c54.t); return; /* MACD */
       case 12: a=smem(op,1); w=fetch(); c54_wr(a,prd(w+c54.rptn)); return;                        /* MVPD pmad,Smem */
-      case 13: a=smem(op,1); w=fetch(); M[(u16)(w+c54.rptn)]=c54_rd(a); return;                  /* MVDP */
+      case 13: a=smem(op,1); w=fetch(); M[(u16)(w+c54.rptn)]=c54_rd(a); c54.nwr++; return;                  /* MVDP */
       case 14: a=smem(op,1); c54_wr(a,prd((u16)c54.a)); return;                                   /* READA */
-      case 15: a=smem(op,1); M[(u16)c54.a]=c54_rd(a); return;                                     /* WRITA */
+      case 15: a=smem(op,1); M[(u16)c54.a]=c54_rd(a); c54.nwr++; return;                                     /* WRITA */
     } break;
   case 0x8: s=op>>8&1; switch(op>>9&7){
       case 0: a=smem(op,1); c54_wr(a,(u16)*acc(s)); return;                                       /* STL */
@@ -274,7 +274,7 @@ void c54_fx(u16 pc0,u16 op){ int s=op>>9&1,d=op>>8&1; u16 w; int z;
 void c54_run(u64 n){ while(n--&&!c54.halt){ if(c54.idle){ c54.cyc++; continue; }
     u16 pc=c54.pc; int was_dly=dly;
     if(c54.xc_skip){ int k=c54.xc_skip; c54.xc_skip=0; while(k>0){ u16 sk=c54.pc; c54_step_dry(); k-=(u16)(c54.pc-sk); } continue; }
-    c54_step(); if(c54.halt) return;
+    if(pc<c54.pcmin) c54.pcmin=pc; if(pc>c54.pcmax) c54.pcmax=pc; c54_step(); if(c54.halt) return;
     if(rpt_on==2){ rpt_on=1; continue; }                         /* RPT itself: the next instruction repeats */
     if(rpt_on==1){ if(c54.rc>0){ c54.rc--; c54.rptn++; c54.pc=rpt_pc; continue; } rpt_on=0; c54.rptn=0; }
     if(was_dly){ dly-=(u16)(c54.pc-pc); if(dly<=0){ dly=0; if(dlyto!=0xffff) c54.pc=dlyto; } }

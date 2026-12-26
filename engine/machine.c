@@ -52,9 +52,11 @@ static void ee_update(void){ u8 p=IO(0xff00); int cs=!(p>>5&1), sck=p>>3&1, si=p
   ee.cs=cs; ee.sck=sck; }
 /* ---- DSP host ports (C5402 8-bit HPI): A0=HBIL A1,A2=HCNTL A3=read ---- */
 /* real_dsp: run Kenwood's DSP program on our C54x core (98.304 MHz, about 4.44 DSP instructions per H8S clock); otherwise a stand-in says ready */
-int real_dsp, dsp_on; static u64 dsp_last, dsp_instr; static double dsp_debt;
+int real_dsp, dsp_on, dsp_idle; u64 dsp_skipped; static u64 dsp_last, dsp_instr; static double dsp_debt;
 static void dsp_catchup(void){ if(!dsp_on){ dsp_last=cpu.cyc; return; } dsp_debt+=(double)(cpu.cyc-dsp_last)*(98304000.0/CLK); dsp_last=cpu.cyc; if(dsp_debt>2e6) dsp_debt=2e6;
-  while(dsp_debt>=1){ u64 n=(u64)dsp_debt; if(n>1024)n=1024; dsp_debt-=n; dsp_instr+=n; c54.bio=(int)(dsp_instr*24000/98304000)&1; c54_run(n); } }   /* BIO: 12 kHz square wave (assumed: codec frame clock) */
+  while(dsp_debt>=1){ u64 n=(u64)dsp_debt; if(n>1024)n=1024; dsp_debt-=n; dsp_instr+=n; if(dsp_idle){ dsp_skipped+=n; continue; }
+    c54.bio=(int)(dsp_instr*24000/98304000)&1; u32 w0=c54.nwr; c54.biopoll=0; c54.pcmin=0xffff; c54.pcmax=0; c54_run(n);
+    if(n==1024&&c54.nwr==w0&&!c54.biopoll&&c54.pcmax-c54.pcmin<64) dsp_idle=1; } }   /* a poll loop that writes nothing waits for the host: skip it until the next HPI write */   /* BIO: 12 kHz square wave (assumed: codec frame clock) */
 static struct { u16 a,c,d; u8 hi; } hpi[2]; int hpi_boots; u16 dsp_entry; u64 hpi_writes;
 /* DSP2 flash tables (IC504) are not in the updater: load the labelled reconstruction, or a real dump if one is ever made */
 #ifndef TS480_WEB
@@ -62,7 +64,7 @@ int dsp2_load_tables(const char*fn){ FILE*f=fopen(fn,"r"); if(!f)return 0; char 
     while((c=strtok(0," \n"))){ u32 v=strtoul(c,0,10); dspmem[1][a++&0xffff]=v>>16; dspmem[1][a++&0xffff]=v; } n++; } fclose(f); return n; }
 #endif
 static void dsp_boot(void){ dspmem[0][0x63]=dspmem[1][0x63]=0x3120; dspmem[0][0x62]=0x6769; dspmem[1][0x62]=0x7904; }
-static u16 hpi_rw(int n,int cn,int rd,u16 v){ if(n==0) dsp_catchup(); if(cn==0){ if(!rd)hpi[n].c=v; return hpi[n].c|8; } if(cn==2){ if(!rd)hpi[n].a=v; return hpi[n].a; }
+static u16 hpi_rw(int n,int cn,int rd,u16 v){ if(n==0){ dsp_catchup(); if(!rd) dsp_idle=0; } if(cn==0){ if(!rd)hpi[n].c=v; return hpi[n].c|8; } if(cn==2){ if(!rd)hpi[n].a=v; return hpi[n].a; }
   if(cn==1&&!rd) hpi[n].a++; if(!rd){ hpi_writes++; dspmem[n][hpi[n].a]=v; if(n==0&&hpi[n].a==0x7f&&v){ hpi_boots++; dsp_entry=v; if(real_dsp){ c54_reset(); c54.mem=dspmem[0]; c54.pc=v; c54.bio=1; dsp_on=1; } else dspmem[0][0x60]=0x3310; } /* C5402 HPI boot: entry written to 007F; stand-in for Kenwood's DSP code: say ready */ if(trace_hpi) TRACE("[%.6f] DSP%d[%04x]=%04x pc=%05x\n",(double)cpu.cyc/CLK,n+1,hpi[n].a,v,cpu.pc); return v; }
   v=dspmem[n][hpi[n].a]; if(trace_hpi>1) TRACE("[%.6f] rd DSP%d[%04x]=%04x pc=%05x\n",(double)cpu.cyc/CLK,n+1,hpi[n].a,v,cpu.pc); if(cn==1)hpi[n].a++; return v; }
 static u8 ext_rd(u32 a){ int n=a>>21; if(n==1||n==2){ static u16 l[2]; int cn=a>>1&3; if(!(a&1)) l[n-1]=hpi_rw(n-1,cn,1,0), hpi[n-1].d=l[n-1]; return a&1?l[n-1]:l[n-1]>>8; }
@@ -178,7 +180,7 @@ void wr8(u32 a,u8 v){
 u16 rd16(u32 a){ a&=0xfffffe; cpu.cyc++; return rd8(a)<<8|rd8(a+1); }
 void wr16(u32 a,u16 v){ a&=0xfffffe; cpu.cyc++; wr8(a,v>>8); wr8(a+1,v); }
 void hw_reset(void){ memset(io,0,sizeof io); for(int c=0;c<4;c++){ IO(SCB[c]+1)=0xff; IO(SCB[c]+3)=0xff; IO(SCB[c]+4)=0x84; } for(int i=0;i<15;i++)IO(0xfec0+i)=0x77; for(int c=0;c<6;c++){ IO(TB[c]+5)=0xc0; IO(TB[c]+4)=0x40; for(int i=8;i<((c==0||c==3)?16:12);i++)IO(TB[c]+i)=0xff; }
-  for(int p=0;p<2;p++)for(int i=4;i<8;i++)IO(MB[p]+i)=0xff; IO(0xfde5)=1; IO(0xfed0)=0xff; IO(0xfed1)=0xff; intm2=0; dsp_on=0; dsp_debt=0; dsp_last=0; dsp_instr=0; memset(&ee,0,sizeof ee); memset(sci,0,sizeof sci); adct=0; h8s_reset(); synced=cpu.cyc; due=0; look=1; machine_stop=0; }
+  for(int p=0;p<2;p++)for(int i=4;i<8;i++)IO(MB[p]+i)=0xff; IO(0xfde5)=1; IO(0xfed0)=0xff; IO(0xfed1)=0xff; intm2=0; dsp_on=0; dsp_debt=0; dsp_last=0; dsp_instr=0; dsp_idle=0; dsp_skipped=0; memset(&ee,0,sizeof ee); memset(sci,0,sizeof sci); adct=0; h8s_reset(); synced=cpu.cyc; due=0; look=1; machine_stop=0; }
 /* idle board: nothing pressed, thermistors cool, K-type strap */
 void board_defaults_ts2k(void);
 /* model straps (measured from the firmware's behaviour, V1.02-V1.07): TYPX = P9.4, TYPY = P5.5. Both high: 200 W class, no tuner (HX).
