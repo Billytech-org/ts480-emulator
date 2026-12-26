@@ -105,6 +105,8 @@ const MODES={'1':'LSB','2':'USB','3':'CW','4':'FM','5':'AM','6':'FSK','7':'CW-R'
 // menu 00-60 short labels: our own words after the instruction manual's menu list. The main CPU does not send menu text (field '<' blank in menu mode, measured);
 // on the radio the panel's own program (not in the updater) presumably draws it. Value ranges by CAT EX (tools/menu_range.py, V1.02 = V1.07, SAT = HX).
 const MENUS=["DIMMER","KEY LITE","AUTO MD","DIAL ADJ","MULTI ST","ROUND","AM BC ST","MCH EDIT","SLOW SCN","SLOW WID","SCAN HLD","SCAN RES","BEEP LVL","SIDETONE","VGS PLAY","VGS ANN","VGS SPD","CW F SSB","RX EQ","TX EQ","TX FIL W","PWR CTRL","TOT","TX FREQ","TUNE PWR","AT HOLD","AT IN RX","EXT AT","LIN HF","LIN 50","VGS REC","VGS RPT","RPT TIME","KEY PRIO","CW PITCH","CW WEIGH","CW REV","BUG KEY","PADDLE","SSB CW","CW TUNE","FSK SHFT","FSK POL","FSK TONE","FM MIC","DATA FIL","DATA IN","DATA OUT","PF KEY","MIC PF1","MIC PF2","MIC PF3","MIC PF4","SPLIT TX","SPLIT WR","TX INHIB","COM BAUD","DTS POL","BUSY LO","APO","VOX SRC"];
+// SWR meter count -> SWR (the firmware's table at 0x28C7C, V1.07: count = thresholds passed by 256 x SWR; 10 = reflected >= forward)
+const SWRT=['-','1.0','1.3','1.6','1.8','2.0','2.3','2.6','4','8','>12'];
 const on=(id,b)=>{ const e=svg&&svg.getElementById(id); if(e) e.classList.toggle('on',!!b); };
 function show(f){ if(!svg) return; const str=k=>String.fromCharCode(...(f[k]||[])), byte=k=>(f[k]||[0])[0]|0;
   const fq=str(';').padStart(8,' ').slice(-8); let lead=true;
@@ -120,7 +122,7 @@ function show(f){ if(!svg) return; const str=k=>String.fromCharCode(...(f[k]||[]
   const s=svg.getElementById('t480-sub'); s.textContent=menu?(MENUS[+str(':')]||''):str('<').trim(); on('t480-sub',s.textContent);
   mc=parseInt(str('=').slice(0,2),10)||0; meter(mc);
   // second meter (MTR, field '>' 71/72/73, measured; 72 only with PROC on): last two digits of '='. 71 = ALC (A/D AYC at switch state 2, measured), 72 = COMP, 73 = SWR (provisional)
-  const m2=svg.getElementById('t480-m2'), ms=({'71':'ALC','72':'COMP','73':'SWR'})[str('>').trim()]; m2.textContent=txs&&ms?ms+' '+(parseInt(str('=').slice(2,4),10)||0):''; on('t480-m2',m2.textContent);
+  const m2=svg.getElementById('t480-m2'), ms=({'71':'ALC','72':'COMP','73':'SWR'})[str('>').trim()]; const m2c=parseInt(str('=').slice(2,4),10)||0; m2.textContent=txs&&ms?ms+' '+(ms==='SWR'?SWRT[Math.max(0,Math.min(10,m2c))]:m2c):''; on('t480-m2',m2.textContent);
   const fn=svg.getElementById('t480-fn'), fl=str('2'), fv=parseInt(str('4'),16)||0;   // field '4' = 2 hex digits (PWR 64 = 100 W, MIC 32 = 50; menu value)
   fn.textContent=menu?String(fv):/^[A-Z]$/.test(fl.trim())?({Q:'PWR',N:'MIC'}[fl.trim()]||fl.trim())+' '+fv:''; on('t480-fn',fn.textContent); }
 // meter field '=' (measured): 2 digits meter count 0..20 (receive: S-meter, S9 = 11; transmit: power) + 2 digits of the second meter. The count -> bar mapping

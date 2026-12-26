@@ -63,6 +63,7 @@ onmessage=async({data:d})=>{ try { switch(d.t){
   case 'power': if(d.down&&E){ off=!off; send({t:'stat',off,model}); } break;
   case 'pause': paused=true; break; case 'resume': paused=false; last=performance.now(); break;
   case 'speed': max=!!d.max; break;
+  case 'swr': if(E&&E.e_swr) E.e_swr(Math.round(Math.max(1,+d.v||1)*10)); break;   // {t:'swr', v:1.0..}: antenna SWR stand-in (ours; the firmware's own SWR meter reads it)
   case 'cat': if(E) for(const b of d.bytes) E.e_rx(1,b); break;
   case 'save': if(E) send({t:'saved',settings:new Uint8Array(E.memory.buffer,E.e_ee(),8192).slice()}); break;
 } } catch(e){ send({t:'error',text:String(e&&e.message||e)}); } };

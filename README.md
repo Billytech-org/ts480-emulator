@@ -16,10 +16,12 @@ PTT (and CAT TX;) key both models in the firmware (transmit flag, meter); the HX
 readings that agree, which the emulator supplies (our values). Transmit audio: the worker takes
 {t:'mic', pcm} into the DSP's mic input and sends {t:'txaudio', pcm} (12 kHz) while keyed; the firmware's
 DSP program applies its own mic gain and transmit filter. The power meter follows the transmit level
-(adjustment points ours); MTR shows ALC, COMP or SWR as text in transmit (ALC drive ours). All 34 keys
+(adjustment points ours); MTR shows ALC, COMP or SWR as text in transmit (ALC drive ours). SWR is the
+firmware's own sum from forward and reflected readings; the antenna is ours ({t:'swr', v:1.0..}, default 1.0). All 34 keys
 (MENU, PF included), the MULTI/CH and RIT/XIT knobs, the AF/SQL pots and the IF SHIFT ring are tied to
 their panel codes (provisional; the keys' short and long functions match the manual's PF function list).
-The squelch closes and opens on Kenwood's own decision (speaker mute ours). Nothing here has been checked
+The squelch closes and opens on Kenwood's own decision (speaker mute ours). While the menu is open the face
+shows the menu number, the value and a short label of our own (the firmware sends no menu text). Nothing here has been checked
 against a real radio.
 
     make -C engine                      # command-line engine (ts480emu IMAGE [-hx] < script)
