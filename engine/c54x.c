@@ -290,3 +290,6 @@ void c54_step_dry(void){ int sr=rpt_on,sd=dly; u16 st=dlyto; C54 save=c54; u16 *
 void c54_status(void){ printf("DSP pc=%04x halt=%d bad=%08x cyc=%llu A=%010llx B=%010llx SP=%04x ST0=%04x ST1=%04x IMR=%04x IFR=%04x PMST=%04x irqs=%u\n",c54.pc,c54.halt,c54.bad,(unsigned long long)c54.cyc,
   (unsigned long long)(c54.a&0xffffffffffull),(unsigned long long)(c54.b&0xffffffffffull),c54.ar[8],c54.st0,c54.st1,c54.imr,c54.ifr,c54.pmst,c54.nirq); }
 #endif
+
+void c54_setbio(int v){ c54.bio=v; }
+int c54_biopoll(void){ return c54.biopoll; }

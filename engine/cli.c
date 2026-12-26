@@ -55,6 +55,7 @@ int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,
     else if(!strcmp(c,"dspaudio")){ char*fn=A; double sec=atof(A); wav=fopen(fn,"wb"); static const u8 hdr[44]={0}; fwrite(hdr,1,44,wav); wav_n=0; for(int k=0;k<2;k++){ ost[k].s=0; ost[k].ss=0; ost[k].mx=0; } run(sec);
       u32 bytes=wav_n*4; u8 h[44]={'R','I','F','F'}; u32 v; v=36+bytes; memcpy(h+4,&v,4); memcpy(h+8,"WAVEfmt ",8); v=16; memcpy(h+16,&v,4); u16 x=1; memcpy(h+20,&x,2); x=2; memcpy(h+22,&x,2); v=12000; memcpy(h+24,&v,4); v=48000; memcpy(h+28,&v,4); x=4; memcpy(h+32,&x,2); x=16; memcpy(h+34,&x,2); memcpy(h+36,"data",4); memcpy(h+40,&bytes,4);
       fseek(wav,0,SEEK_SET); fwrite(h,1,44,wav); fclose(wav); wav=0; for(int k=0;k<2;k++) printf("DSP out word %d: frames %u mean %.1f rms %.1f max %d\n",k,wav_n,wav_n?ost[k].s/wav_n:0,wav_n?sqrt(ost[k].ss/wav_n-(ost[k].s/wav_n)*(ost[k].s/wav_n)):0,ost[k].mx); }
+    else if(!strcmp(c,"dspbio")){ extern void c54_setbio(int); c54_setbio(atoi(A)); }
     else if(!strcmp(c,"alive")){ alive=atoi(A); }
     else if(!strcmp(c,"echo")){ a=strtok(0,"\n"); puts(a?a:""); } else printf("? %s\n",c); }
   for(int i=0;i<4;i++)flushl(i); return bad; }
