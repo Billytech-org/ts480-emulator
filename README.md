@@ -16,9 +16,10 @@ PTT (and CAT TX;) key both models in the firmware (transmit flag, meter); the HX
 readings that agree, which the emulator supplies (our values). Transmit audio: the worker takes
 {t:'mic', pcm} into the DSP's mic input and sends {t:'txaudio', pcm} (12 kHz) while keyed; the firmware's
 DSP program applies its own mic gain and transmit filter. The power meter follows the transmit level
-(adjustment points ours). 33 of the 34 keys, the MULTI/CH and RIT/XIT knobs, the AF/SQL pots and the
-IF SHIFT ring are tied to their panel codes (provisional). Not yet: the MENU key, squelch gating, the
-ALC/SWR meter. Nothing here has been checked against a real radio.
+(adjustment points ours); MTR shows ALC, COMP or SWR as text in transmit (ALC drive ours). All 34 keys
+(MENU, PF included), the MULTI/CH and RIT/XIT knobs, the AF/SQL pots and the IF SHIFT ring are tied to
+their panel codes (provisional; the keys' short and long functions match the manual's PF function list).
+Not yet: squelch gating. Nothing here has been checked against a real radio.
 
     make -C engine                      # command-line engine (ts480emu IMAGE [-hx] < script)
     make -C engine wasm                 # browser engine, needs zig 0.13 (pip install ziglang==0.13.0)
