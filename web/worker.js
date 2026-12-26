@@ -1,7 +1,7 @@
 // TS-480 engine worker. Page/engine contract (same for every radio of the site):
 // in : {t:'pot', k:'IFSHIFT', v:0..1023}, {t:'load', image, settings?, model?:'SAT'|'HX', dsp?:false (stand-in DSP, no sound)}, {t:'key', k, down}, {t:'encoder', steps}, {t:'knob', steps} (MULTI/CH), {t:'rit', steps}, {t:'sql', v:0..255}, {t:'volume', v}, {t:'ptt', down}, {t:'power', down},
 //      {t:'rx', pcm}, {t:'iq', iq, sb}, {t:'mic', pcm}, {t:'pause'}, {t:'resume'}, {t:'save'}, {t:'speed', max}, {t:'cat', bytes}
-// out: {t:'ready', model, dsp}, {t:'audio', rate:12000, pcm}, {t:'frame', w, h, bits, fields}, {t:'stat', ...}, {t:'saved', settings}, {t:'cat', bytes}, {t:'error', text}
+// out: {t:'ready', model, dsp}, {t:'audio', rate:12000, pcm}, {t:'txaudio', rate:12000, pcm} (transmit modulation audio while keyed), {t:'frame', w, h, bits, fields}, {t:'stat', ...}, {t:'saved', settings}, {t:'cat', bytes}, {t:'error', text}
 // No network, no SharedArrayBuffer. The firmware and settings arrive from the page; nothing leaves this worker except to the page.
 const WASM='/*WASM*/';
 // panel key letters (panel -> main command letters, measured). Names are provisional until each letter is tied to a key on the real panel.
@@ -22,7 +22,7 @@ function frame(f){ const w=160,h=48,bits=new Uint8Array(w*h/8),px=(x,y)=>{ if(x>
 function tick(){ if(paused||off) return; const t=performance.now(); debt=Math.min(debt+(t-last),120); last=t; const t0=t; let ms=0;
   while((max||debt>=5)&&performance.now()-t0<(max?40:30)){ E.e_run(5000); drain(); debt=Math.max(0,debt-5); ms+=5; for(const k in held){ if(!held[k].long&&E.e_ms()-held[k].at>=1000){ held[k].long=1; E.e_key(KEYS[k].charCodeAt(0),51); } } }
   const d=performance.now()-t0; if(ms&&d>.2) sp=sp?sp*.9+ms/d*.1:ms/d;
-  audio();
+  audio(); txAudio();
   const s=E.e_seq(); if(s!==seq){ seq=s; const f=fields(),fr=frame(f); send({t:'frame',...fr,fields:f},[fr.bits.buffer]); }
   if(E.e_dirty()) dirty=true; send({t:'stat',speed:sp,ms:E.e_ms(),off,model,bad:E.e_bad(),dirty,tx:!!E.e_tx()}); dirty=false; }
 let dirty=false;
@@ -31,6 +31,12 @@ function audio(){ const n=E.e_naout(); if(!n) return; const a=new Int16Array(E.m
 // receiver input from the page: 48 kHz mono -> 12 kHz (mean of 4) into the codec's receive word 0
 function rxIn(pcm){ if(!E||!dspOn) return; const st=new Int16Array(E.memory.buffer,E.e_ain(),4096); let k=0;
   for(let i=0;i<pcm.length;i++){ rxAcc+=pcm[i]; if(++rxRes===4){ st[k++]=rxAcc/4; rxAcc=0; rxRes=0; if(k===4096){ E.e_ain_push(k); k=0; } } } if(k) E.e_ain_push(k); }
+// microphone from the page: 48 kHz mono -> 12 kHz into codec input word 1 (measured: the DSP's mic input, used while the MIC line is high on transmit)
+let micRes=0,micAcc=0;
+function micIn(pcm){ if(!E||!dspOn) return; const st=new Int16Array(E.memory.buffer,E.e_ain(),4096); let k=0;
+  for(let i=0;i<pcm.length;i++){ micAcc+=pcm[i]; if(++micRes===4){ st[k++]=micAcc/4; micAcc=0; micRes=0; if(k===4096){ E.e_mic_push(k); k=0; } } } if(k) E.e_mic_push(k); }
+// transmit audio out: what the DSP sends to the modulators while keyed (12 kHz), for a TX monitor or a loop-back to another emulator
+function txAudio(){ const n=E.e_ntxout(); if(!n) return; const p=new Int16Array(E.memory.buffer,E.e_txout(),n).slice(); send({t:'txaudio',rate:12000,pcm:p},[p.buffer]); }
 // IQ input (ours): the radio's DSP takes an audio-band signal (codec word 0, measured), so a baseband I/Q stream is turned into one sideband of audio first by the
 // phasing method: Hilbert transform of Q (63-tap windowed FIR) + I delayed by 31 samples; usb = I - H(Q), lsb = I + H(Q). Scale: Float32 1.0 = full scale.
 const HT=(()=>{ const n=63,h=new Float32Array(n); for(let k=0;k<n;k++){ const m=k-31; h[k]=m%2?2/(Math.PI*m)*(0.54-0.46*Math.cos(2*Math.PI*k/(n-1))):0; } return h; })();
@@ -53,7 +59,7 @@ onmessage=async({data:d})=>{ try { switch(d.t){
   case 'rx': rxIn(d.pcm); break;
   case 'iq': rxIn(iqToAudio(d.iq,d.sb)); break;     // {t:'iq', iq:Float32Array|Int16Array I,Q,I,Q.. 48 kHz, sb:'usb'|'lsb'}
   case 'ptt': if(E) E.e_pin(6,7,d.down?1:0); break;   // PTT = P6.7 high (measured: TS-480SAT keys, the HX does not yet: an interlock is open)
-  case 'mic': break;                                  // transmit audio not modelled yet
+  case 'mic': micIn(d.pcm); break;                    // {t:'mic', pcm:Int16Array 48 kHz mono}: codec input word 1 (measured)
   case 'power': if(d.down&&E){ off=!off; send({t:'stat',off,model}); } break;
   case 'pause': paused=true; break; case 'resume': paused=false; last=performance.now(); break;
   case 'speed': max=!!d.max; break;

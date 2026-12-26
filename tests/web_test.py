@@ -13,7 +13,7 @@ with sync_playwright() as p:
         pg = b.new_page(); net = []
         pg.on('request', lambda r: net.append(r.url) if not r.url.startswith(('file:', 'blob:', 'data:')) else None)
         pg.goto(page_file.as_uri())
-        pg.evaluate("""()=>{ window.F={}; window.CAT=''; w.addEventListener('message',({data:d})=>{ if(d.t==='frame') window.F=d.fields; if(d.t==='cat') window.CAT+=String.fromCharCode(...d.bytes); if(d.t==='saved') window.SAVED=d.settings.length; }); }""")
+        pg.evaluate("""()=>{ window.F={}; window.CAT=''; w.addEventListener('message',({data:d})=>{ if(d.t==='frame') window.F=d.fields; if(d.t==='cat') window.CAT+=String.fromCharCode(...d.bytes); if(d.t==='saved') window.SAVED=d.settings.length; if(d.t==='txaudio'){ let q=0; for(const v of d.pcm) q+=v*v; TXQ.n+=d.pcm.length; TXQ.ss+=q; } }); window.TXQ={n:0,ss:0}; }""")
         pg.set_input_files('#pick', up)
         fq = lambda: pg.evaluate("()=>String.fromCharCode(...(F[';']||[]))")
         pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[]))==='1400000'", timeout=30000)
@@ -35,10 +35,14 @@ with sync_playwright() as p:
         pg.dispatch_event('#radio [data-k=AT]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=AT]', 'pointerup'); pg.wait_for_timeout(600)
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'AC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1000)
         c = pg.evaluate('CAT'); check('AT key (SAT)', c == 'AC010;', c)
-        pg.dispatch_event('#ptt', 'pointerdown'); pg.wait_for_timeout(300)
+        pg.select_option('#mic', '1000'); pg.dispatch_event('#ptt', 'pointerdown'); pg.wait_for_timeout(300)
         try: pg.wait_for_function("()=>window.ST&&ST.tx", timeout=8000)
         except Exception: pass
-        t1 = pg.evaluate("()=>!!(window.ST&&ST.tx)"); pg.dispatch_event('#ptt', 'pointerup')
+        t1 = pg.evaluate("()=>!!(window.ST&&ST.tx)")
+        # transmit audio (measured path): mic tone -> codec word 1 -> Kenwood's DSP program (MIC line high) -> modulation audio out
+        pg.evaluate("()=>{ TXQ.n=0; TXQ.ss=0; }"); pg.wait_for_timeout(2500); tq = pg.evaluate("()=>[TXQ.n, Math.sqrt(TXQ.ss/Math.max(1,TXQ.n))]")
+        check('transmit audio from the mic (SAT, USB)', tq[0] > 3000 and tq[1] > 1000, 'samples %d rms %.0f' % tuple(tq))
+        pg.dispatch_event('#ptt', 'pointerup'); pg.select_option('#mic', '0')
         try: pg.wait_for_function("()=>window.ST&&!ST.tx", timeout=8000)
         except Exception: pass
         t0 = pg.evaluate("()=>!!(window.ST&&ST.tx)"); check('PTT keys the SAT (transmit flag)', t1 and not t0, 'held %s released %s' % (t1, t0))

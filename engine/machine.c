@@ -97,6 +97,12 @@ static void dsp_catchup(void){ if(!dsp_on){ dsp_last=cpu.cyc; return; } dsp_debt
 u32 dio_w[0x60], dio_r[0x60]; u16 dio_last[0x60]; u32 dsub_w[3][0x40]; u16 dsub_last[3][0x40];
 static void dsp_io_wr(u16 a,u16 v){ dio_w[a]++; dio_last[a]=v; int k= a==0x39?0: a==0x49?1: a==0x57?2: -1; if(a==0x58)k=-1; if(k==2){ dma_reg[c54.mem[0x55]&0x3f]=v; } if(k>=0){ u16 sa=c54.mem[k==0?0x38:k==1?0x48:0x55]&0x3f; dsub_w[k][sa]++; dsub_last[k][sa]=v; } }
 static u16 dsp_io_rd(u16 a){ dio_r[a]++; return c54.mem[a]; }
+/* DSP I/O port 0 (measured: PORTR 0000 -> H'018A in the DSP main loop, the only I/O-space read of Kenwood's DSP program; the loop watches bits 1, 3, 5, 7).
+   Bit 1 set (measured): the DSP takes codec input word 1 (mic), band-limits it (TX filter) and sends it out on word 0; receive input word 0 is muted.
+   Wiring (ours, not traced on the schematic): bit 1 = the main CPU's MIC line (PE.1, service-manual pin 33 "CODEC input changeover, H = MIC selected"; measured
+   high on transmit in USB/LSB/FM/AM, low on CW transmit and in receive). Other bits read 0 (unknown). dsp_port0 = extra bits forced by the CLI. */
+u16 dsp_port0; int dsp_tx_line(void){ return (IO(0xff0d)&IO(0xfe3d))>>1&1; }
+static u16 dsp_port_rd(u16 pa){ return pa==0?(u16)(dsp_port0|dsp_tx_line()<<1):0xffff; }
 static struct { u16 a,c,d; u8 hi; } hpi[2]; int hpi_boots; u16 dsp_entry; u64 hpi_writes;
 /* DSP2 flash tables (IC504) are not in the updater: load the labelled reconstruction, or a real dump if one is ever made */
 #ifndef TS480_WEB
@@ -105,7 +111,7 @@ int dsp2_load_tables(const char*fn){ FILE*f=fopen(fn,"r"); if(!f)return 0; char 
 #endif
 static void dsp_boot(void){ dspmem[0][0x63]=dspmem[1][0x63]=0x3120; dspmem[0][0x62]=0x6769; dspmem[1][0x62]=0x7904; }
 static u16 hpi_rw(int n,int cn,int rd,u16 v){ if(n==0){ dsp_catchup(); if(!rd) dsp_idle=0; } if(cn==0){ if(!rd){ hpi[n].c=v; hpic_writes[v&0xff]++; if(n==0&&(v&4)&&dsp_on) c54_irq(9); } return hpi[n].c|8; }   /* HPIC DSPINT -> HPINT */ if(cn==2){ if(!rd)hpi[n].a=v; return hpi[n].a; }
-  if(cn==1&&!rd) hpi[n].a++; if(!rd){ hpi_writes++; dspmem[n][hpi[n].a]=v; if(n==0&&hpi[n].a==0x7f&&v){ hpi_boots++; dsp_entry=v; if(real_dsp){ c54_reset(); c54.mem=dspmem[0]; c54.io_wr=dsp_io_wr; c54.io_rd=dsp_io_rd; c54.pc=v; c54.bio=1; dsp_on=1; } else dspmem[0][0x60]=0x3310; } /* C5402 HPI boot: entry written to 007F; stand-in for Kenwood's DSP code: say ready */ if(trace_hpi) TRACE("[%.6f] DSP%d[%04x]=%04x pc=%05x\n",(double)cpu.cyc/CLK,n+1,hpi[n].a,v,cpu.pc); return v; }
+  if(cn==1&&!rd) hpi[n].a++; if(!rd){ hpi_writes++; dspmem[n][hpi[n].a]=v; if(n==0&&hpi[n].a==0x7f&&v){ hpi_boots++; dsp_entry=v; if(real_dsp){ c54_reset(); c54.mem=dspmem[0]; c54.io_wr=dsp_io_wr; c54.io_rd=dsp_io_rd; c54.port_rd=dsp_port_rd; c54.pc=v; c54.bio=1; dsp_on=1; } else dspmem[0][0x60]=0x3310; } /* C5402 HPI boot: entry written to 007F; stand-in for Kenwood's DSP code: say ready */ if(trace_hpi) TRACE("[%.6f] DSP%d[%04x]=%04x pc=%05x\n",(double)cpu.cyc/CLK,n+1,hpi[n].a,v,cpu.pc); return v; }
   v=dspmem[n][hpi[n].a]; if(trace_hpi>1) TRACE("[%.6f] rd DSP%d[%04x]=%04x pc=%05x\n",(double)cpu.cyc/CLK,n+1,hpi[n].a,v,cpu.pc); if(cn==1)hpi[n].a++; return v; }
 static u8 ext_rd(u32 a){ int n=a>>21; if(n==1||n==2){ static u16 l[2]; int cn=a>>1&3; if(!(a&1)) l[n-1]=hpi_rw(n-1,cn,1,0), hpi[n-1].d=l[n-1]; return a&1?l[n-1]:l[n-1]>>8; }
   if(a==0x800001)return latch_in[0]; if(a==0x800002)return latch_in[1]; return 0xff; }

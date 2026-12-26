@@ -36,8 +36,16 @@ static void mmr_wr(int a,u16 v){ switch(a){ case 0:c54.imr=v;return; case 1:c54.
   case 14:c54.t=v;return; case 15:c54.trn=v;return; case 0x18:c54.ar[8]=v;return; case 0x19:c54.bk=v;return; case 0x1a:c54.brc=v;return; case 0x1b:c54.rsa=v;return; case 0x1c:c54.rea=v;return;
   case 0x1d:c54.pmst=v;return; case 0x1e:c54.xpc=v;return; }
   if(a>=0x10&&a<=0x17){ c54.ar[a-0x10]=v; return; } M[a]=v; if(c54.io_wr) c54.io_wr(a,v); }
-u16 c54_rd(u16 a){ if(a<0x20) return mmr_rd(a); if(a<0x60&&c54.io_rd) return c54.io_rd(a); return M[a]; }
-void c54_wr(u16 a,u16 v){ c54.nwr++; if(a<0x60){ mmr_wr(a,v); return; } M[a]=v; }
+/* debug: data-access watch (native CLI 'dspwatch LO N'): counts per (PC, address, read/write) */
+u16 dw_lo=1,dw_hi=0; struct dwent { u16 pc,a; u8 w; u32 n; u16 v; } dw_tab[256]; int dw_n; u16 c54_pc0;
+static void dw_hit(u16 a,int w,u16 v){ for(int i=0;i<dw_n;i++) if(dw_tab[i].pc==c54_pc0&&dw_tab[i].a==a&&dw_tab[i].w==w){ dw_tab[i].n++; dw_tab[i].v=v; return; } if(dw_n<256){ dw_tab[dw_n].pc=c54_pc0; dw_tab[dw_n].a=a; dw_tab[dw_n].w=w; dw_tab[dw_n].n=1; dw_tab[dw_n].v=v; dw_n++; } }
+#ifdef TS480_WEB
+#define DW(a,w,v) ((void)0)
+#else
+#define DW(a,w,v) do{ if((a)>=dw_lo&&(a)<=dw_hi) dw_hit(a,w,v); }while(0)
+#endif
+u16 c54_rd(u16 a){ DW(a,0,M[a]); if(a<0x20) return mmr_rd(a); if(a<0x60&&c54.io_rd) return c54.io_rd(a); return M[a]; }
+void c54_wr(u16 a,u16 v){ c54.nwr++; DW(a,1,v); if(a<0x60){ mmr_wr(a,v); return; } M[a]=v; }
 static inline u16 prd(u16 a){ return M[a]; }   /* program space = the same RAM (OVLY), external program memory not modelled */
 static inline u16 fetch(void){ u16 w=prd(c54.pc); c54.pc++; c54.cyc++; return w; }
 /* ---- addressing ---- */
@@ -84,7 +92,7 @@ static void sbit(int n,int b,int v){ u16 *s=n?&ST1:&ST0; if(v)*s|=1<<b; else *s&
 static int rpt_on; static u16 rpt_pc;
 void c54_reset(void){ u16 *m=c54.mem; memset(&c54,0,sizeof c54); c54.mem=m; c54.pmst=0xffe0|0x20; c54.st1=0x2900; c54.st0=0; c54.ar[8]=0; c54.pc=0xff80; c54.rc=-1; dly=0; rpt_on=0; }
 /* one instruction */
-void c54_step(void){ u16 pc0=c54.pc, op=fetch(); int hi=op>>8, d, s; u16 a,w; s64 x;
+void c54_step(void){ u16 pc0=c54.pc; c54_pc0=pc0; u16 op=fetch(); int hi=op>>8, d, s; u16 a,w; s64 x;
   switch(op>>12){
   case 0x0: s=op>>8&1; a=smem(op,1); w=c54_rd(a); switch(op>>9&7){
       case 0: *acc(s)=addc(s,*acc(s),ld16(w,0)); break;                       /* ADD Smem,src */

@@ -56,6 +56,9 @@ int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,
       u32 bytes=wav_n*4; u8 h[44]={'R','I','F','F'}; u32 v; v=36+bytes; memcpy(h+4,&v,4); memcpy(h+8,"WAVEfmt ",8); v=16; memcpy(h+16,&v,4); u16 x=1; memcpy(h+20,&x,2); x=2; memcpy(h+22,&x,2); v=12000; memcpy(h+24,&v,4); v=48000; memcpy(h+28,&v,4); x=4; memcpy(h+32,&x,2); x=16; memcpy(h+34,&x,2); memcpy(h+36,"data",4); memcpy(h+40,&bytes,4);
       fseek(wav,0,SEEK_SET); fwrite(h,1,44,wav); fclose(wav); wav=0; for(int k=0;k<2;k++) printf("DSP out word %d: frames %u mean %.1f rms %.1f max %d\n",k,wav_n,wav_n?ost[k].s/wav_n:0,wav_n?sqrt(ost[k].ss/wav_n-(ost[k].s/wav_n)*(ost[k].s/wav_n)):0,ost[k].mx); }
     else if(!strcmp(c,"dspbio")){ extern void c54_setbio(int); c54_setbio(atoi(A)); }
+    else if(!strcmp(c,"dspwatch")){ extern unsigned short dw_lo,dw_hi; extern int dw_n; dw_lo=H; dw_hi=dw_lo+H-1; dw_n=0; }
+    else if(!strcmp(c,"dspwatched")){ extern struct dwent { unsigned short pc,a; unsigned char w; unsigned n; unsigned short v; } dw_tab[]; extern int dw_n; for(int i=0;i<dw_n;i++) printf("DSP %s %04x at pc %04x x%u last %04x\n",dw_tab[i].w?"wr":"rd",dw_tab[i].a,dw_tab[i].pc,dw_tab[i].n,dw_tab[i].v); }
+    else if(!strcmp(c,"dspport")){ extern unsigned short dsp_port0; dsp_port0=H; }
     else if(!strcmp(c,"alive")){ alive=atoi(A); }
     else if(!strcmp(c,"echo")){ a=strtok(0,"\n"); puts(a?a:""); } else printf("? %s\n",c); }
   for(int i=0;i<4;i++)flushl(i); return bad; }
