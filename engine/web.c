@@ -17,6 +17,7 @@ void X(e_ain_push)(int n){ if(n>4096)n=4096; for(int i=0;i<n;i++){ int nx=(ai_w+
 int X(e_ain_level)(void){ return (ai_w-ai_r)&8191; }
 void X(e_reset)(int hx,int dsp){ alive_at=0; real_dsp=dsp; dsp_frame_cb=frame_cb; nao=0; ai_r=ai_w=0; bad=0; no=0; board_hx=hx; board_defaults(); sci_tx=tx; hw_reset(); memset(panel_field,0,sizeof panel_field); }
 void X(e_pin)(int p,int b,int v){ set_pin(p,b,v); }
+int X(e_tx)(void){ return rd8(0xfff6bb); }   /* firmware's transmit flag (measured, H'FFF6BB) */
 void X(e_rx)(int c,int b){ u8 x=b; sci_rx(c,&x,1); }
 void X(e_key)(int k,int v){ panel_key(k,v); } void X(e_dial)(int n){ panel_dial(n); } void X(e_knob)(int n){ panel_knob(n); } void X(e_pot)(int k,int v){ panel_pot((char)k,v); }
 /* panel keep-alive (stand-in): the main CPU sends display changes to the panel only while the panel has talked within the last ~2 s (measured: silent from

@@ -24,7 +24,7 @@ function tick(){ if(paused||off) return; const t=performance.now(); debt=Math.mi
   const d=performance.now()-t0; if(ms&&d>.2) sp=sp?sp*.9+ms/d*.1:ms/d;
   audio();
   const s=E.e_seq(); if(s!==seq){ seq=s; const f=fields(),fr=frame(f); send({t:'frame',...fr,fields:f},[fr.bits.buffer]); }
-  if(E.e_dirty()) dirty=true; send({t:'stat',speed:sp,ms:E.e_ms(),off,model,bad:E.e_bad(),dirty}); dirty=false; }
+  if(E.e_dirty()) dirty=true; send({t:'stat',speed:sp,ms:E.e_ms(),off,model,bad:E.e_bad(),dirty,tx:!!E.e_tx()}); dirty=false; }
 let dirty=false;
 // receive audio from Kenwood's DSP program: 12 kHz, codec word 0, scaled by the page's volume (0..200, 100 = as the DSP sends it)
 function audio(){ const n=E.e_naout(); if(!n) return; const a=new Int16Array(E.memory.buffer,E.e_aout(),n),p=new Int16Array(n),g=vol/100; for(let i=0;i<n;i++){ const v=a[i]*g; p[i]=v>32767?32767:v<-32768?-32768:v; } send({t:'audio',rate:12000,pcm:p},[p.buffer]); }
@@ -50,7 +50,8 @@ onmessage=async({data:d})=>{ try { switch(d.t){
   case 'volume': vol=d.v; break;
   case 'rx': rxIn(d.pcm); break;
   case 'iq': rxIn(iqToAudio(d.iq,d.sb)); break;     // {t:'iq', iq:Float32Array|Int16Array I,Q,I,Q.. 48 kHz, sb:'usb'|'lsb'}
-  case 'ptt': case 'mic': break;                       // transmit not modelled yet, accepted so a page can send them
+  case 'ptt': if(E) E.e_pin(6,7,d.down?1:0); break;   // PTT = P6.7 high (measured: TS-480SAT keys, the HX does not yet: an interlock is open)
+  case 'mic': break;                                  // transmit audio not modelled yet
   case 'power': if(d.down&&E){ off=!off; send({t:'stat',off,model}); } break;
   case 'pause': paused=true; break; case 'resume': paused=false; last=performance.now(); break;
   case 'speed': max=!!d.max; break;

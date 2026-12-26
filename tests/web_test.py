@@ -33,6 +33,13 @@ with sync_playwright() as p:
         pg.dispatch_event('#radio [data-k=AT]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=AT]', 'pointerup'); pg.wait_for_timeout(600)
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'AC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1000)
         c = pg.evaluate('CAT'); check('AT key (SAT)', c == 'AC010;', c)
+        pg.dispatch_event('#ptt', 'pointerdown'); pg.wait_for_timeout(300)
+        try: pg.wait_for_function("()=>window.ST&&ST.tx", timeout=8000)
+        except Exception: pass
+        t1 = pg.evaluate("()=>!!(window.ST&&ST.tx)"); pg.dispatch_event('#ptt', 'pointerup')
+        try: pg.wait_for_function("()=>window.ST&&!ST.tx", timeout=8000)
+        except Exception: pass
+        t0 = pg.evaluate("()=>!!(window.ST&&ST.tx)"); check('PTT keys the SAT (transmit flag)', t1 and not t0, 'held %s released %s' % (t1, t0))
         pg.check('[name=m][value=HX]'); pg.wait_for_timeout(500)
         pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[]))==='1400000'", timeout=30000)
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'PC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1500)
