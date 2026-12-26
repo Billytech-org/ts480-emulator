@@ -30,6 +30,8 @@ static void panel_send(const char*s){ int n=strlen(s); u8 b[40]; if(n>38)n=38; m
 void panel_pot(char k,int v){ char s[6]; static const char*h="0123456789ABCDEF"; v&=0x3ff; s[0]=k; for(int i=0;i<4;i++)s[1+i]=h[v>>(12-4*i)&15]; s[5]=0; panel_send(s); }
 void panel_key(char k,char v){ char s[3]={k,v,0}; panel_send(s); }
 void panel_dial(int steps){ char s[8]; static const char*h="0123456789ABCDEF"; u16 v=(u16)steps; s[0]='S'; for(int i=0;i<4;i++)s[1+i]=h[v>>(12-4*i)&15]; s[5]=0; panel_send(s); }
+/* 'T' + 2 hex digits, signed = MULTI/CH encoder (measured: 5 kHz a step in VFO, 1 MHz with MHz on); 'U' + 2 hex = RIT/XIT encoder (10 Hz a step with RIT on) */
+void panel_multi(int steps){ char s[4]; static const char*h="0123456789ABCDEF"; u8 v=(u8)steps; s[0]='T'; s[1]=h[v>>4]; s[2]=h[v&15]; s[3]=0; panel_send(s); }
 void panel_knob(int steps){ char s[4]; static const char*h="0123456789ABCDEF"; u8 v=(u8)steps; s[0]='U'; s[1]=h[v>>4]; s[2]=h[v&15]; s[3]=0; panel_send(s); }
 u8 io_get(u32 a){ return IO(a); }
 /* ---- ports ---- */

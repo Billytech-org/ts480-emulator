@@ -70,6 +70,17 @@ with sync_playwright() as p:
         m0 = pg.evaluate("()=>String.fromCharCode(...(F['9']||[]))")
         pg.dispatch_event('#radio [data-k=MODE]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=MODE]', 'pointerup'); pg.wait_for_timeout(800)
         m1 = pg.evaluate("()=>String.fromCharCode(...(F['9']||[]))"); check('face MODE key', m0 != m1 and m1 != '', m0 + '->' + m1)
+        # MULTI/CH knob (T) moves the VFO; RIT key + RIT knob (U) set the RIT offset
+        f0 = pg.evaluate("()=>String.fromCharCode(...(F[';']||[]))"); pg.evaluate("()=>w.postMessage({t:'knob',steps:2})")
+        try: pg.wait_for_function("f=>String.fromCharCode(...(F[';']||[]))!==f", arg=f0, timeout=8000)
+        except Exception: pass
+        f1 = pg.evaluate("()=>String.fromCharCode(...(F[';']||[]))"); check('MULTI knob steps the VFO', f1 != f0, f0 + '->' + f1)
+        pg.dispatch_event('#radio [data-k=RIT]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=RIT]', 'pointerup'); pg.wait_for_timeout(500)
+        pg.evaluate("()=>w.postMessage({t:'rit',steps:3})")
+        try: pg.wait_for_function("()=>String.fromCharCode(...(F['<']||[])).includes('0030')", timeout=8000)
+        except Exception: pass
+        r = pg.evaluate("()=>String.fromCharCode(...(F['<']||[]))"); check('RIT knob', '0030' in r, r)
+        pg.dispatch_event('#radio [data-k=RIT]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=RIT]', 'pointerup'); pg.wait_for_timeout(500)
         # ENT + CH1 on the face: direct frequency entry starts with the digit 1 (ENT = '?', CH1 = '4', measured with the panel keep-alive)
         for k in ('ENT', 'CH1'):
             pg.dispatch_event('#radio [data-k=%s]' % k, 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=%s]' % k, 'pointerup'); pg.wait_for_timeout(500)

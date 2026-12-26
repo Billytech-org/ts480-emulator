@@ -1,11 +1,11 @@
 // TS-480 engine worker. Page/engine contract (same for every radio of the site):
-// in : {t:'pot', k:'IFSHIFT', v:0..1023}, {t:'load', image, settings?, model?:'SAT'|'HX', dsp?:false (stand-in DSP, no sound)}, {t:'key', k, down}, {t:'encoder', steps}, {t:'knob', steps}, {t:'volume', v}, {t:'ptt', down}, {t:'power', down},
+// in : {t:'pot', k:'IFSHIFT', v:0..1023}, {t:'load', image, settings?, model?:'SAT'|'HX', dsp?:false (stand-in DSP, no sound)}, {t:'key', k, down}, {t:'encoder', steps}, {t:'knob', steps} (MULTI/CH), {t:'rit', steps}, {t:'volume', v}, {t:'ptt', down}, {t:'power', down},
 //      {t:'rx', pcm}, {t:'iq', iq, sb}, {t:'mic', pcm}, {t:'pause'}, {t:'resume'}, {t:'save'}, {t:'speed', max}, {t:'cat', bytes}
 // out: {t:'ready', model, dsp}, {t:'audio', rate:12000, pcm}, {t:'frame', w, h, bits, fields}, {t:'stat', ...}, {t:'saved', settings}, {t:'cat', bytes}, {t:'error', text}
 // No network, no SharedArrayBuffer. The firmware and settings arrive from the page; nothing leaves this worker except to the page.
 const WASM='/*WASM*/';
 // panel key letters (panel -> main command letters, measured). Names are provisional until each letter is tied to a key on the real panel.
-const KEYS={UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MV:'G',PWR:'7',MIC:'8',KEY:'9',DNL:'@',AT:'3',FIL:'B',MTR:'=',ENT:'?',CH1:'4',CH2:'5',CH3:'6',SCAN:'E',QMI:'K'};
+const KEYS={UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MV:'G',PWR:'7',MIC:'8',KEY:'9',DNL:'@',AT:'3',FIL:'B',MTR:'=',ENT:'?',CH1:'4',CH2:'5',CH3:'6',SCAN:'E',QMI:'K',MHZ:'H'};
 // each name above was matched in the emulator to the display bit that the equivalent CAT command sets (docs: TS-480 FINDINGS); not checked on a real panel for(let i=48;i<92;i++){ const c=String.fromCharCode(i); if(c!=='S'&&c!=='U') KEYS['K'+c]=c; }   // '0'..'[' except S, U (the knobs)
 const POTS={IFSHIFT:'X'};   // panel potentiometers: letter + 4 hex digits (measured: X = IF SHIFT, +-1100 Hz)
 let dspOn=true,rxRes=0,rxAcc=0,E,mem,timer=0,last=0,debt=0,paused=false,max=false,off=false,seq=-1,sp=0,held={},vol=100,model='SAT';
@@ -45,7 +45,8 @@ onmessage=async({data:d})=>{ try { switch(d.t){
     E.e_reset(model==='HX'?1:0,dspOn?1:0); E.e_run(1000000); drain(); seq=-1; held={}; off=false; paused=false; last=performance.now(); debt=0; timer=setInterval(tick,16); send({t:'ready',model,dsp:dspOn}); break; }
   case 'key': { const c=KEYS[d.k]||(d.k&&d.k.length===1?d.k:null); if(!c||!E) break; if(d.down){ held[d.k]={at:E.e_ms(),long:0}; E.e_key(c.charCodeAt(0),49); } else { delete held[d.k]; E.e_key(c.charCodeAt(0),48); } break; }
   case 'encoder': if(E) E.e_dial(d.steps|0); break;
-  case 'knob': if(E) E.e_knob(d.steps|0); break;
+  case 'knob': if(E) E.e_knob(d.steps|0); break;            // MULTI/CH encoder: panel letter T (measured)
+  case 'rit': if(E) E.e_rit(d.steps|0); break;              // RIT/XIT encoder: panel letter U (measured, 10 Hz a step)
   case 'pot': if(E&&POTS[d.k]) E.e_pot(POTS[d.k].charCodeAt(0),Math.max(0,Math.min(1023,d.v|0))); break;   // {t:'pot', k:'IFSHIFT', v:0..1023}, 512 = centre
   case 'volume': vol=d.v; break;
   case 'rx': rxIn(d.pcm); break;
