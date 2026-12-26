@@ -193,6 +193,7 @@ void c54_step(void){ u16 pc0=c54.pc, op=fetch(); int hi=op>>8, d, s; u16 a,w; s6
       if(op>>12==0xa) switch(op>>9&7){
         case 0: *acc(d)=addc(d,ld16(X,16),ld16(Y,16)); return; case 1: *acc(d)=subc(d,ld16(X,16),ld16(Y,16)); return;
         case 2: c54.t=X; *acc(d)=mul(X,Y); return;
+        case 3: { c54.t=X; s64 p=(s64)(u16)X*Y; if(ST1&FRCT) p<<=1; *acc(d)=sat(d,*acc(d)+p); return; } /* MACSU Xmem,Ymem,src: unsigned X x signed Y */
         case 4: case 5: *acc(d)=ld16(X,16); c54.t=c54.t; *acc(!d)=sat(!d,rnd(*acc(!d)+mul((s16)c54.t,Y),op>>9&1)); return; /* LD||MAC[R] */
         case 6: case 7: *acc(d)=ld16(X,16); *acc(!d)=sat(!d,rnd(*acc(!d)-mul((s16)c54.t,Y),op>>9&1)); return;
       } else { int r=op>>10&1; s=op>>9&1; c54.t=X; if(!(op>>11&1)) *acc(d)=sat(d,rnd(*acc(s)+mul(X,Y),r)); else *acc(d)=sat(d,rnd(*acc(s)-mul(X,Y),r)); return; }

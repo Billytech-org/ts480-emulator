@@ -6,6 +6,12 @@
 #include <stdlib.h>
 #include <string.h>
 static int tsci=0, bad;
+#include <math.h>
+static double rx_f, rx_amp; static int rx_word; static FILE*wav; static u32 wav_n; static struct { double s,ss; int mx; } ost[2]; static u64 rx_t;
+extern s16 dsp_rx[2], dsp_out[2]; extern void (*dsp_frame_cb)(void);
+static void frame_cb(void){ /* called before the frame's words move: dsp_out holds the previous frame's output */
+  double v=rx_amp*sin(2*M_PI*rx_f*rx_t++/12000.0); dsp_rx[0]=dsp_rx[1]=0; if(rx_amp) dsp_rx[rx_word&1]=(s16)v; if(rx_word==2){ dsp_rx[0]=dsp_rx[1]=(s16)v; }
+  if(wav){ fwrite(dsp_out,2,2,wav); wav_n++; for(int k=0;k<2;k++){ ost[k].s+=dsp_out[k]; ost[k].ss+=(double)dsp_out[k]*dsp_out[k]; if(abs(dsp_out[k])>ost[k].mx) ost[k].mx=abs(dsp_out[k]); } } }
 static double now(void){ return (double)cpu.cyc/CLK; }
 void illegal(u32 pc,u16 op){ printf("[%.6f] ILLEGAL %04x at %06x\n",now(),op,pc); bad=machine_stop=1; }
 static u8 line[4][512]; static int ln[4];
@@ -15,7 +21,7 @@ static void run(double s){ if(!bad)machine_run(cpu.cyc+(u64)(s*CLK)); }
 int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,f)!=0x40000){fprintf(stderr,"rom?\n");return 1;} fclose(f); memset(eeprom,0xff,sizeof eeprom);
   for(int i=2;i<ac;i++){ if(!strcmp(av[i],"-hx"))board_hx=1; if(!strcmp(av[i],"-dsp"))real_dsp=1; }
   for(int i=2;i+1<ac;i++) if(!strcmp(av[i],"-e")){ if((f=fopen(av[++i],"rb"))){ if(fread(eeprom,1,16384,f)!=16384)fprintf(stderr,"short eeprom\n"); fclose(f);} }
-  setvbuf(stdout,0,_IOLBF,0); board_defaults(); sci_tx=tx; hw_reset();
+  setvbuf(stdout,0,_IOLBF,0); board_defaults(); sci_tx=tx; dsp_frame_cb=frame_cb; hw_reset();
   char l[8192]; while(fgets(l,sizeof l,stdin)&&!bad){ char*c=strtok(l," \n"),*a; if(!c||*c=='#')continue;
 #define A (a=strtok(0," \n"),a?a:"0")
 #define H strtoul(A,0,16)
@@ -41,5 +47,11 @@ int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,
     else if(!strcmp(c,"dial")){ panel_dial(atoi(A)); } else if(!strcmp(c,"knob")){ panel_knob(atoi(A)); }
     else if(!strcmp(c,"display")){ for(int i=32;i<128;i++) if(panel_field[i][0]){ printf("field %c:",i); for(int j=0;j<16&&panel_field[i][j];j++){ u8 x=panel_field[i][j]; if(x>=32&&x<127)putchar(x); else printf("<%02x>",x);} puts(""); } }
     else if(!strcmp(c,"dspstat")){ extern void c54_status(void); extern u64 dsp_skipped; extern int dsp_idle; c54_status(); printf("DSP idle %d, skipped %llu instructions\n",dsp_idle,(unsigned long long)dsp_skipped); extern u32 hpic_writes[256]; for(int i=0;i<256;i++) if(hpic_writes[i]) printf("HPIC %02x x%u\n",i,hpic_writes[i]); }
+    else if(!strcmp(c,"dspio")){ extern u32 dio_w[],dio_r[],dsub_w[3][0x40]; extern u16 dio_last[],dsub_last[3][0x40]; for(int i=0x20;i<0x60;i++) if(dio_w[i]||dio_r[i]) printf("MMR %02x w%u r%u last %04x\n",i,dio_w[i],dio_r[i],dio_last[i]);
+      for(int k=0;k<3;k++) for(int i=0;i<0x40;i++) if(dsub_w[k][i]) printf("%s sub %02x w%u last %04x\n",k==0?"McBSP0":k==1?"McBSP1":"DMA",i,dsub_w[k][i],dsub_last[k][i]); }
+    else if(!strcmp(c,"rxtone")){ rx_f=atof(A); rx_amp=atof(A); rx_word=atoi(A); }
+    else if(!strcmp(c,"dspaudio")){ char*fn=A; double sec=atof(A); wav=fopen(fn,"wb"); static const u8 hdr[44]={0}; fwrite(hdr,1,44,wav); wav_n=0; for(int k=0;k<2;k++){ ost[k].s=0; ost[k].ss=0; ost[k].mx=0; } run(sec);
+      u32 bytes=wav_n*4; u8 h[44]={'R','I','F','F'}; u32 v; v=36+bytes; memcpy(h+4,&v,4); memcpy(h+8,"WAVEfmt ",8); v=16; memcpy(h+16,&v,4); u16 x=1; memcpy(h+20,&x,2); x=2; memcpy(h+22,&x,2); v=12000; memcpy(h+24,&v,4); v=48000; memcpy(h+28,&v,4); x=4; memcpy(h+32,&x,2); x=16; memcpy(h+34,&x,2); memcpy(h+36,"data",4); memcpy(h+40,&bytes,4);
+      fseek(wav,0,SEEK_SET); fwrite(h,1,44,wav); fclose(wav); wav=0; for(int k=0;k<2;k++) printf("DSP out word %d: frames %u mean %.1f rms %.1f max %d\n",k,wav_n,wav_n?ost[k].s/wav_n:0,wav_n?sqrt(ost[k].ss/wav_n-(ost[k].s/wav_n)*(ost[k].s/wav_n)):0,ost[k].mx); }
     else if(!strcmp(c,"echo")){ a=strtok(0,"\n"); puts(a?a:""); } else printf("? %s\n",c); }
   for(int i=0;i<4;i++)flushl(i); return bad; }

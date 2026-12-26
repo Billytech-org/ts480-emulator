@@ -3,7 +3,7 @@
 ZIG=python3 -m ziglang
 CFLAGS=-O2 -Wall -Wno-misleading-indentation -Wno-parentheses -Wno-unused-function -Wno-unused-variable
 ts480emu: cli.c machine.c h8s.c c54x.c h8s.h machine.h c54x.h
-	$(CC) $(CFLAGS) -o $@ cli.c machine.c h8s.c c54x.c
+	$(CC) $(CFLAGS) -o $@ cli.c machine.c h8s.c c54x.c -lm
 clean:
 	rm -f ts480emu engine.wasm dsp_run
 .PHONY: clean
