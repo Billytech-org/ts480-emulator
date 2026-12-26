@@ -3,7 +3,7 @@
    usage: tests/web_test.py UPDATER [...]      (run build.py first)"""
 import os, sys, pathlib
 from playwright.sync_api import sync_playwright
-page_file = pathlib.Path(__file__).resolve().parent.parent / 'dist' / 'ts480-emulator-test.html'
+page_file = pathlib.Path(__file__).resolve().parent.parent / 'dist' / 'ts480-emulator.html'
 bad = 0
 def check(name, ok, info=''):
     global bad; bad += not ok; print('PASS' if ok else 'FAIL', name, info)
@@ -39,6 +39,17 @@ with sync_playwright() as p:
         check('audio quiet without signal', a0[0] > 6000 and a0[1] < 100, 'samples %d rms %.0f' % tuple(a0))
         check('audio: practice tone heard', a1[0] > 9000 and a1[1] > 1000, 'samples %d rms %.0f' % tuple(a1))
         st = pg.inner_text('#stat'); print('     ', st)
+        # the drawn panel: MODE key on the face changes the mode field; theme switch stays live; no SVG id clashes with the page
+        m0 = pg.evaluate("()=>String.fromCharCode(...(F['9']||[]))")
+        pg.dispatch_event('#radio [data-k=MODE]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=MODE]', 'pointerup'); pg.wait_for_timeout(800)
+        m1 = pg.evaluate("()=>String.fromCharCode(...(F['9']||[]))"); check('face MODE key', m0 != m1 and m1 != '', m0 + '->' + m1)
+        ok = True
+        for t in ['radio', 'franken', 'franken-real', 'night', 'olive', 'sand', 'arctic', 'hiviz']:
+            pg.select_option('#theme', t); ok &= pg.evaluate("t=>document.body.dataset.theme===t", t)
+        check('eight themes', ok and len(pg.query_selector_all('#theme option')) == 8)
+        ids = pg.evaluate("()=>[...document.querySelectorAll('#radio [id]')].map(e=>e.id)")
+        check('svg ids prefixed', all(i == 'radio' or i.startswith('t480-') for i in ids), str([i for i in ids if not i.startswith('t480-')][:5]))
+        check('frequency drawn', pg.evaluate("()=>document.querySelectorAll('#t480-d2 .sg.on').length>0"))
         check('no network', not net, str(net)); pg.close()
     b.close()
 sys.exit(1 if bad or not sys.argv[1:] else 0)
