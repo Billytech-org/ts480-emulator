@@ -95,7 +95,7 @@ static void op01(int lo,u32 pc0){
   case 0x60: if(hi==0x6d){ s16 p,q; p=rd16(A24(ER[y&7])); ER[y&7]+=2; q=rd16(A24(ER[r&7])); ER[r&7]+=2; s64 m=((s64)(s32)(cpu.mach<<22)>>22<<32|cpu.macl)+(s64)p*q; cpu.macl=m; cpu.mach=(m>>32)&0x3ff; return; } break;
   case 0xc0: if(hi==0x50){ s32 v=(s8)g8(y)*(s8)g16(r); p16(r,v); setf(ZF,!(v&0xffff)); setf(NF,v<0); cpu.cyc+=3; return; }
              if(hi==0x52){ s32 v=(s16)g16(y)*(s16)ER[r&7]; ER[r&7]=v; setf(ZF,!v); setf(NF,v<0); cpu.cyc+=4; return; } break;
-  case 0xd0: if(hi==0x51){ s8 d=g8(y); s16 n=g16(r); setf(ZF,d==0); setf(NF,(d<0)!=(n<0)); if(d) p16(r,(u8)(n/d)|(u8)(n%d)<<8); cpu.cyc+=12; return; }
+  case 0xd0: if(hi==0x51){ s8 d=g8(y); s16 n=g16(r); setf(ZF,d==0); setf(NF,(d<0)!=(n<0)); if(d){ setf(NF,n/d<0); p16(r,(u8)(n/d)|(u8)(n%d)<<8); }   /* N = quotient negative (manual; GNU sim agrees; as DIVXS.W) */ cpu.cyc+=12; return; }
              if(hi==0x53){ s16 d=g16(y); s32 n=ER[r&7]; setf(ZF,d==0); setf(NF,(d<0)!=(n<0)); if(d){ s64 q=(s64)n/d,m=(s64)n%d; setf(NF,q<0); ER[r&7]=(u32)(u16)m<<16|(u16)q; } cpu.cyc+=20; return; } break;
   case 0xe0: if(hi==0x7b&&r==0xc){ u32 a=A24(ER[y&7]); u8 v=rd8(a); nz(0,v); wr8(a,v|0x80); return; } break;
   case 0xf0: { u32 v; if(hi==0x64) v=ER[r&7]|ER[y&7]; else if(hi==0x65) v=ER[r&7]^ER[y&7]; else if(hi==0x66) v=ER[r&7]&ER[y&7]; else break; ER[r&7]=v; nz(2,v); return; } }
