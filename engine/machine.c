@@ -235,5 +235,9 @@ int board_hx;
 void board_model(int hx){ board_hx=hx; set_pin(P9,4,1); set_pin(5,5,hx?1:0); }
 /* P6.7 = transmit request (high = PTT pressed: read at 0x1D3C8; low at rest), P6.6 = transmit permit, low = allowed (0x1D36E, xor menu 0x39). Measured by running
    the firmware: with both low, CAT TX; sets the TX flag H'FFF6BB and IF reports TX; with P6.7 high from power-on the firmware holds a TX request all the time. */
-void board_defaults(void){ memset(pin_in,0xff,16); pin_in[6]&=~(1|0x40|0x80); pin_in[5]=board_hx?0xff:0xdf; for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=512; adc_in[0][6]=0; m_env=0; }
+void board_defaults(void){ memset(pin_in,0xff,16); pin_in[6]&=~(1|0x40|0x80); pin_in[5]=board_hx?0xff:0xdf; for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=512; adc_in[0][6]=0; m_env=0;
+  /* HX (200 W) runs from two supplies: the firmware (0x13D4-0x153A, V1.07) compares the supply-voltage A/D words H'FFF174 (VDT1, mux 0 ch 0) and H'FFF176 (VDT2, ch 1)
+     and refuses transmit (H'FFF673 bit 6) unless ch 1 > 0x258 and the two agree within 0x4E (block above 0x5D; above 0x3E6 = over-voltage). 700 on both = our stand-in
+     for two healthy supplies (the volts-per-count scale is not known). Measured: with this the HX keys like the SAT. */
+  if(board_hx) adc_in[0][0]=adc_in[0][1]=700; }
 void board_defaults_ts2k(void){ memset(pin_in,0xff,16); pin_in[P9]=0xef; pin_in[PB]=0x7f; pin_in[P4]=0; latch_in[0]=0; latch_in[1]=4; for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=0; adc_in[3][5]=adc_in[2][5]=1023; for(int m=0;m<4;m++)adc_in[m][6]=900; /* mux 3..0 = MPU/THHF, MDN/THU, ALC/TH12, -/TEST; keys pulled up, NTC thermistors cool */ }

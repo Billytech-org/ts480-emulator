@@ -50,6 +50,14 @@ with sync_playwright() as p:
         pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[]))==='1400000'", timeout=30000)
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'PC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1500)
         c = pg.evaluate('CAT'); check('CAT HX', c == 'PC200;', c)
+        pg.select_option('#mic', '1000'); pg.dispatch_event('#ptt', 'pointerdown')
+        try: pg.wait_for_function("()=>window.ST&&ST.tx", timeout=8000)
+        except Exception: pass
+        h1 = pg.evaluate("()=>!!(window.ST&&ST.tx)"); pg.evaluate("()=>{ TXQ.n=0; TXQ.ss=0; }"); pg.wait_for_timeout(2000); tq = pg.evaluate("()=>[TXQ.n, Math.sqrt(TXQ.ss/Math.max(1,TXQ.n))]")
+        pg.dispatch_event('#ptt', 'pointerup'); pg.select_option('#mic', '0')
+        try: pg.wait_for_function("()=>window.ST&&!ST.tx", timeout=8000)
+        except Exception: pass
+        check('PTT keys the HX, transmit audio', h1 and tq[1] > 1000 and not pg.evaluate("()=>!!(window.ST&&ST.tx)"), 'held %s rms %.0f' % (h1, tq[1]))
         pg.click('#save'); pg.wait_for_timeout(800); check('save (IndexedDB)', pg.evaluate('window.SAVED') == 8192 and pg.evaluate('window.SAVEDDB') == 'HX')
         st = pg.inner_text('#stat'); check('speed shown', 'speed' in st, st)
         # receive audio through Kenwood's DSP program: silence without input, the practice tone comes out

@@ -58,7 +58,7 @@ onmessage=async({data:d})=>{ try { switch(d.t){
   case 'sql': if(E) E.e_pot8(87,Math.max(0,Math.min(255,d.v|0))); break;                       // SQL pot 'W' (CAT SQ), 0..255
   case 'rx': rxIn(d.pcm); break;
   case 'iq': rxIn(iqToAudio(d.iq,d.sb)); break;     // {t:'iq', iq:Float32Array|Int16Array I,Q,I,Q.. 48 kHz, sb:'usb'|'lsb'}
-  case 'ptt': if(E) E.e_pin(6,7,d.down?1:0); break;   // PTT = P6.7 high (measured: TS-480SAT keys, the HX does not yet: an interlock is open)
+  case 'ptt': if(E) E.e_pin(6,7,d.down?1:0); break;   // PTT = P6.7 high (measured; SAT and HX key, the HX with our two-supply stand-in)
   case 'mic': micIn(d.pcm); break;                    // {t:'mic', pcm:Int16Array 48 kHz mono}: codec input word 1 (measured)
   case 'power': if(d.down&&E){ off=!off; send({t:'stat',off,model}); } break;
   case 'pause': paused=true; break; case 'resume': paused=false; last=performance.now(); break;
