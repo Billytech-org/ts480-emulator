@@ -5,7 +5,7 @@
 // No network, no SharedArrayBuffer. The firmware and settings arrive from the page; nothing leaves this worker except to the page.
 const WASM='/*WASM*/';
 // panel key letters (panel -> main command letters, measured). Names are provisional until each letter is tied to a key on the real panel.
-const KEYS={UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MV:'G',PWR:'7',MIC:'8'};
+const KEYS={UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MV:'G',PWR:'7',MIC:'8',KEY:'9',DNL:'@'};
 // each name above was matched in the emulator to the display bit that the equivalent CAT command sets (docs: TS-480 FINDINGS); not checked on a real panel for(let i=48;i<92;i++){ const c=String.fromCharCode(i); if(c!=='S'&&c!=='U') KEYS['K'+c]=c; }   // '0'..'[' except S, U (the knobs)
 let dspOn=true,rxRes=0,rxAcc=0,E,mem,timer=0,last=0,debt=0,paused=false,max=false,off=false,seq=-1,sp=0,held={},vol=100,model='SAT';
 const send=(m,tr)=>postMessage(m,tr||[]);

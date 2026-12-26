@@ -23,7 +23,7 @@ button,input,select{font:inherit;color:inherit;background:#0f1113;border:1px sol
 const $=s=>document.querySelector(s),w=new Worker(URL.createObjectURL(new Blob([$('#src-worker').textContent],{type:'text/javascript'})));
 let img=null,maxs=false;
 THEME.init(); FACE.build($('#stage'),m=>w.postMessage(m)); FACE.lit(false);
-const named=new Set(Object.values({UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MV:'G',PWR:'7',MIC:'8'}));
+const named=new Set(Object.values({UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MV:'G',PWR:'7',MIC:'8',KEY:'9',DNL:'@'}));
 for(let i=48;i<92;i++){ const c=String.fromCharCode(i); if(c==='S'||c==='U'||named.has(c)) continue; const b=document.createElement('button'); b.textContent=c; b.dataset.k='K'+c; $('#keys').append(b); }
 $('#keys').addEventListener('pointerdown',e=>{ const k=e.target.dataset?.k; if(!k) return; w.postMessage({t:'key',k,down:true}); const up=()=>{ w.postMessage({t:'key',k,down:false}); removeEventListener('pointerup',up); }; addEventListener('pointerup',up); });
 // the user's own firmware image and the radio's settings stay in this browser (IndexedDB), never uploaded
