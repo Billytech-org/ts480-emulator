@@ -11,7 +11,8 @@ void sci_rx(int ch, const u8 *p, int n);  /* queue bytes toward the H8S */
 int  sci_rx_pending(int ch);
 extern TxFn sci_tx, latch_cb; /* latch_cb(latch, new value) */
 extern void (*beep_cb)(void);              /* the firmware asked DSP1 for a beep */
-void board_defaults(void);                 /* idle levels of pins, analogue inputs and straps */
+void board_defaults(void);
+extern int board_hx; void board_model(int hx);   /* 0 = TS-480SAT (100 W, tuner), 1 = TS-480HX (200 W) */                 /* idle levels of pins, analogue inputs and straps */
 int panel_len(const u8*msg);               /* payload bytes of a panel message, -1 = until 0D */
 extern u8 panel_field[128][16]; extern int panel_seq;   /* last payload per main->panel field id, count of messages */
 void panel_key(char cmd, char v);          /* panel stand-in: key cmd, v '1' press '0' release '3' held */

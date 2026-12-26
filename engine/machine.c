@@ -176,5 +176,9 @@ void hw_reset(void){ memset(io,0,sizeof io); for(int c=0;c<4;c++){ IO(SCB[c]+1)=
   for(int p=0;p<2;p++)for(int i=4;i<8;i++)IO(MB[p]+i)=0xff; IO(0xfde5)=1; IO(0xfed0)=0xff; IO(0xfed1)=0xff; intm2=0; memset(&ee,0,sizeof ee); memset(sci,0,sizeof sci); adct=0; h8s_reset(); synced=cpu.cyc; due=0; look=1; machine_stop=0; }
 /* idle board: nothing pressed, thermistors cool, K-type strap */
 void board_defaults_ts2k(void);
-void board_defaults(void){ memset(pin_in,0xff,16); for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=512; }
+/* model straps (measured from the firmware's behaviour, V1.02-V1.07): TYPX = P9.4, TYPY = P5.5. Both high: 200 W class, no tuner (HX).
+   One low: 100 W class, tuner (SAT). Both low: 10 W class. Market code TYP0-7 = port B (left at FF). CAT CTS input = P6.0, low = PC may receive. */
+int board_hx;
+void board_model(int hx){ board_hx=hx; set_pin(P9,4,1); set_pin(5,5,hx?1:0); }
+void board_defaults(void){ memset(pin_in,0xff,16); pin_in[6]&=~1; pin_in[5]=board_hx?0xff:0xdf; for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=512; }
 void board_defaults_ts2k(void){ memset(pin_in,0xff,16); pin_in[P9]=0xef; pin_in[PB]=0x7f; pin_in[P4]=0; latch_in[0]=0; latch_in[1]=4; for(int m=0;m<4;m++)for(int c=0;c<8;c++)adc_in[m][c]=0; adc_in[3][5]=adc_in[2][5]=1023; for(int m=0;m<4;m++)adc_in[m][6]=900; /* mux 3..0 = MPU/THHF, MDN/THU, ALC/TH12, -/TEST; keys pulled up, NTC thermistors cool */ }

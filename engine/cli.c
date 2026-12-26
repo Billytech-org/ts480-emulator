@@ -1,4 +1,4 @@
-/* ts480emu - command driven front end.  usage: ts480emu ROM [-e eeprom.bin] < script
+/* ts480emu - command driven front end.  usage: ts480emu ROM [-hx] [-e eeprom.bin] < script   (default model TS-480SAT)
    script: run SEC | key C V | dial N | knob N | display | press-power | pin PORT BIT V | adc MUX CH VAL | tx CH TEXT | txh CH HEX.. | peek ADDR N | poke ADDR HEX.. |
            latch N VAL | trace io|hpi|sci N | regs | irqs | save FILE | dsp N ADDR CNT | dspw N ADDR VAL | echo TEXT */
 #include "machine.h"
@@ -13,6 +13,7 @@ static void flushl(int c){ if(!ln[c])return; printf("[%.6f] SCI%d>",now(),c); fo
 static void tx(int c,u8 b){ if(!(tsci>>c&1))return; line[c][ln[c]++]=b; if(c==0&&b==13){ int n=panel_len(line[0]); if(n>=0&&ln[0]<n+2)return; } if(b==13||(c>=2&&b==';')||ln[c]>=500)flushl(c); }
 static void run(double s){ if(!bad)machine_run(cpu.cyc+(u64)(s*CLK)); }
 int main(int ac,char**av){ FILE*f=fopen(av[1],"rb"); if(!f||fread(rom,1,0x40000,f)!=0x40000){fprintf(stderr,"rom?\n");return 1;} fclose(f); memset(eeprom,0xff,sizeof eeprom);
+  for(int i=2;i<ac;i++) if(!strcmp(av[i],"-hx"))board_hx=1;
   for(int i=2;i+1<ac;i++) if(!strcmp(av[i],"-e")){ if((f=fopen(av[++i],"rb"))){ if(fread(eeprom,1,16384,f)!=16384)fprintf(stderr,"short eeprom\n"); fclose(f);} }
   setvbuf(stdout,0,_IOLBF,0); board_defaults(); sci_tx=tx; hw_reset();
   char l[8192]; while(fgets(l,sizeof l,stdin)&&!bad){ char*c=strtok(l," \n"),*a; if(!c||*c=='#')continue;
