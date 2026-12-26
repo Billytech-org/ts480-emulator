@@ -12,7 +12,7 @@ button,input,select{font:inherit;color:inherit;background:#0f1113;border:1px sol
 <div id="bar"><span id="note">No firmware loaded. Give it your own TS-480 updater (.zip or .exe from Kenwood): it stays on this computer, this page may not make network connections.</span><span id="stat"></span>
 <span id="look"><select id="theme" aria-label="How the radio looks"></select><button id="theme-edit" title="Choose your own colours">Colours</button></span></div><div id="theme-colors" hidden aria-label="Your own colours"></div>
 <section><p><input type="file" id="pick" accept=".zip,.exe,.bin" aria-label="TS-480 updater file"> <label><input type="radio" name="m" value="SAT" checked> TS-480SAT (100 W, tuner)</label> <label><input type="radio" name="m" value="HX"> TS-480HX (200 W)</label> <label><input type="checkbox" id="dsp" checked> Kenwood's DSP program (sound)</label></p>
-<p><button id="snd">Sound on</button> <label>Practice signal <select id="sig"><option value="0">none</option><option value="700">700 Hz tone + noise</option><option value="1000">1000 Hz tone + noise</option><option value="-1">noise only</option></select></label> <label>Volume <input id="vol" type="range" min="0" max="200" value="100"></label> <button id="save">Save settings</button> <button id="max">Full speed</button></p>
+<p><button id="snd">Sound on</button> <label>Practice signal <select id="sig"><option value="0">none</option><option value="700">700 Hz tone + noise</option><option value="1000">1000 Hz tone + noise</option><option value="-1">noise only</option></select></label> <label>Volume <input id="vol" type="range" min="0" max="200" value="100"></label> <button id="save">Save settings</button> <button id="rmfw">Remove firmware</button> <button id="max">Full speed</button></p>
 <p>Click a key; hold it a second for its second function. Drag or scroll the knobs (main dial, MULTI, AF = volume). Keys drawn dimmer are not tied to a panel code yet.</p></section>
 <section><h2>PC commands (CAT, 9600 baud)</h2><form id="catf"><input id="cat" placeholder="FA00014195000;" aria-label="PC command"> <button>Send</button></form><pre id="log"></pre></section>
 <section><h2>Engine view</h2><p>Panel codes not yet tied to a key (provisional, from the panel link): <span id="keys"></span></p><canvas id="lcd" width="160" height="48" hidden></canvas><div id="f"></div></section>
@@ -26,9 +26,17 @@ THEME.init(); FACE.build($('#stage'),m=>w.postMessage(m)); FACE.lit(false);
 const named=new Set(Object.values({UP:'P',DOWN:'Q',MODE:'F',ATT_PRE:'2',NB:':',PROC:';',VOX:'<',FINE:'D',AGC:'>',NR:'A',BC:'C',AB:'J',SPLIT:'I',RIT:'N',XIT:'O',MV:'G',PWR:'7',MIC:'8'}));
 for(let i=48;i<92;i++){ const c=String.fromCharCode(i); if(c==='S'||c==='U'||named.has(c)) continue; const b=document.createElement('button'); b.textContent=c; b.dataset.k='K'+c; $('#keys').append(b); }
 $('#keys').addEventListener('pointerdown',e=>{ const k=e.target.dataset?.k; if(!k) return; w.postMessage({t:'key',k,down:true}); const up=()=>{ w.postMessage({t:'key',k,down:false}); removeEventListener('pointerup',up); }; addEventListener('pointerup',up); });
-$('#pick').onchange=async()=>{ const f=$('#pick').files[0]; if(!f) return; try { img=await importUpdater(f); $('#note').textContent=`Kenwood ${img.model} V${img.version} (${img.kind}), from your own file.`; start(); } catch(e){ $('#note').textContent=e.message; } };
-for(const r of document.querySelectorAll('[name=m]')) r.onchange=()=>img&&start(); $('#dsp').onchange=()=>img&&start();
-function start(){ const m=document.querySelector('[name=m]:checked').value,s=localStorage.getItem('ts480-ee-'+m); w.postMessage({t:'load',image:img.image.buffer.slice(0),model:m,dsp:$('#dsp').checked,settings:s?Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer:undefined}); }
+// the user's own firmware image and the radio's settings stay in this browser (IndexedDB), never uploaded
+const DB=new Promise((ok,no)=>{ const r=indexedDB.open('ts480-emulator',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error); });
+const idb=(mode,f)=>DB.then(db=>new Promise((ok,no)=>{ const t=db.transaction('kv',mode),q=f(t.objectStore('kv')); t.oncomplete=()=>ok(q&&q.result); t.onerror=()=>no(t.error); }));
+const get=k=>idb('readonly',s=>s.get(k)), put=(k,v)=>idb('readwrite',s=>s.put(v,k)), del=k=>idb('readwrite',s=>s.delete(k));
+const shown=()=>`Kenwood ${img.model} V${img.version} (${img.kind}), from your own file.`;
+$('#pick').onchange=async()=>{ const f=$('#pick').files[0]; if(!f) return; try { img=await importUpdater(f); $('#note').textContent=shown(); await put('fw',{image:img.image.buffer.slice(0),model:img.model,version:img.version,kind:img.kind}); start(); } catch(e){ $('#note').textContent=e.message; } };
+$('#rmfw').onclick=async()=>{ await del('fw'); await del('ee-SAT'); await del('ee-HX'); img=null; location.reload(); };
+get('fw').then(f=>{ if(f&&!img){ img={...f,image:new Uint8Array(f.image)}; $('#note').textContent=shown(); start(); } }).catch(()=>{});
+let saveT=0; const autosave=()=>{ clearTimeout(saveT); saveT=setTimeout(()=>w.postMessage({t:'save'}),2000); };
+for(const r of document.querySelectorAll('[name=m]')) r.onchange=()=>img&&start(); // model choice is per session; settings are kept per model $('#dsp').onchange=()=>img&&start();
+async function start(){ const m=document.querySelector('[name=m]:checked').value; let s; try { s=await get('ee-'+m); } catch {} w.postMessage({t:'load',image:img.image.buffer.slice(0),model:m,dsp:$('#dsp').checked,settings:s}); }
 $('#save').onclick=()=>w.postMessage({t:'save'}); $('#max').onclick=()=>{ maxs=!maxs; $('#max').classList.toggle('on',maxs); w.postMessage({t:'speed',max:maxs}); };
 $('#catf').onsubmit=e=>{ e.preventDefault(); const t=$('#cat').value.trim(); if(t){ w.postMessage({t:'cat',bytes:[...t].map(c=>c.charCodeAt(0))}); $('#log').textContent+='> '+t+'\n'; } };
 // sound: 12 kHz receive audio from the DSP, queued on a Web Audio clock; practice signal: 48 kHz into the receiver every 50 ms
@@ -42,7 +50,7 @@ w.onmessage=({data:d})=>{ if(d.t==='frame'){ FACE.show(d.fields); $('#f').textCo
   else if(d.t==='audio') play(d.pcm);
   else if(d.t==='ready') FACE.lit(true);
   else if(d.t==='cat') $('#log').textContent+=String.fromCharCode(...d.bytes).replace(/;/g,';\n');
-  else if(d.t==='stat'){ $('#stat').textContent=`${d.model} ${(d.ms/1000).toFixed(1)} s, speed ${d.speed?.toFixed(2)}x${d.off?' (off)':''}`; FACE.lit(!d.off); }
-  else if(d.t==='saved'){ const m=document.querySelector('[name=m]:checked').value; let s=''; for(const b of d.settings) s+=String.fromCharCode(b); localStorage.setItem('ts480-ee-'+m,btoa(s)); $('#note').textContent='Settings saved in this browser.'; }
+  else if(d.t==='stat'){ $('#stat').textContent=`${d.model} ${(d.ms/1000).toFixed(1)} s, speed ${d.speed?.toFixed(2)}x${d.off?' (off)':''}`; FACE.lit(!d.off); if(d.dirty) autosave(); }
+  else if(d.t==='saved'){ const m=document.querySelector('[name=m]:checked').value; put('ee-'+m,d.settings.buffer.slice(0)).then(()=>{ window.SAVEDDB=m; }); }
   else if(d.t==='error') $('#note').textContent=d.text; };
 </script></body></html>

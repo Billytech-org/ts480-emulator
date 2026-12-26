@@ -30,7 +30,7 @@ with sync_playwright() as p:
         pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[]))==='1400000'", timeout=30000)
         pg.evaluate("()=>{ CAT=''; w.postMessage({t:'cat',bytes:[...'PC;'].map(c=>c.charCodeAt(0))}); }"); pg.wait_for_timeout(1500)
         c = pg.evaluate('CAT'); check('CAT HX', c == 'PC200;', c)
-        pg.click('#save'); pg.wait_for_timeout(500); check('save', pg.evaluate('window.SAVED') == 8192 and pg.evaluate("!!localStorage.getItem('ts480-ee-HX')"))
+        pg.click('#save'); pg.wait_for_timeout(800); check('save (IndexedDB)', pg.evaluate('window.SAVED') == 8192 and pg.evaluate('window.SAVEDDB') == 'HX')
         st = pg.inner_text('#stat'); check('speed shown', 'speed' in st, st)
         # receive audio through Kenwood's DSP program: silence without input, the practice tone comes out
         pg.evaluate("()=>{ AUD.n=0; AUD.ss=0; }"); pg.wait_for_timeout(2000); a0 = pg.evaluate("()=>[AUD.n, Math.sqrt(AUD.ss/Math.max(1,AUD.n))]")
@@ -50,6 +50,10 @@ with sync_playwright() as p:
         ids = pg.evaluate("()=>[...document.querySelectorAll('#radio [id]')].map(e=>e.id)")
         check('svg ids prefixed', all(i == 'radio' or i.startswith('t480-') for i in ids), str([i for i in ids if not i.startswith('t480-')][:5]))
         check('frequency drawn', pg.evaluate("()=>document.querySelectorAll('#t480-d2 .sg.on').length>0"))
+        # reload: the firmware comes back from this browser's storage without picking the file again
+        pg.reload(); pg.evaluate("""()=>{ window.F={}; w.addEventListener('message',({data:d})=>{ if(d.t==='frame') window.F=d.fields; }); }""")
+        try: pg.wait_for_function("()=>String.fromCharCode(...(F[';']||[]))==='1400000'", timeout=30000); check('firmware kept after reload', True, pg.inner_text('#note'))
+        except Exception: check('firmware kept after reload', False, pg.inner_text('#note'))
         check('no network', not net, str(net)); pg.close()
     b.close()
 sys.exit(1 if bad or not sys.argv[1:] else 0)
