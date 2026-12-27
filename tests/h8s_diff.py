@@ -39,6 +39,7 @@ MEM += ['bset #3,@0xbf00:32', 'bclr #5,@0xbf01:32', 'bnot #6,@0xbf02:32', 'bld #
         'S .word 0x5500,0x0100,0x6d72,0x0b92,0x0b92,0x0b92,0x0b92,0x5920,0xf8aa\n\tmov.b #0x55,r0l']                       # JMP @ER2 over a MOV
 MEM += ['mov.b r1l,@0x10:8\n\tbset #3,@0x10:8\n\tbnot #0,@0x10:8\n\tbld #7,@0x10:8\n\tmov.b @0x10:8,r0l', 'mov.b r1l,@0x11:8\n\tbclr #6,@0x11:8\n\tbtst #1,@0x11:8\n\tbst #2,@0x11:8\n\tmov.b @0x11:8,r0l',
         'mov.w r1,@0xbf10:16\n\tmov.w @0xbf10:16,r0']     # @aa:8 (H'FFFFxx, the I/O page) and @aa:16 (sign-extended): the firmware's SYSCR/port forms
+MEM += ['S jsr @1f:24\n\t.word 0x4004\n1:\tmov.b #0x55,r0l\n\trts', 'S jmp @1f:24\n\tmov.b #0xaa,r0l\n1:\tmov.b #0x55,r0l']   # JSR/JMP @aa:24 (relocations resolved below: no linker here)
 # RTE (interrupt control mode 2, the firmware writes SYSCR = 0x25 at 0x126F2): not here; the GNU sim hangs on RTE with a mode-0 or a mode-2 frame of ours.
 OPS = B + W + L + SH + BIT + MEM + [x for x in BR if not x.startswith('S ')]
 if len(sys.argv) > 3 and sys.argv[3] == 'mem': OPS = MEM + [x for x in BR if not x.startswith('S ')]         # third argument 'mem': memory forms only
@@ -86,7 +87,16 @@ tmp = tempfile.mkdtemp(prefix='h8sdiff')
 open(os.path.join(tmp, 't.s'), 'w').write('\n'.join(src) + '\n')
 subprocess.run([AS, '-o', os.path.join(tmp, 't.o'), os.path.join(tmp, 't.s')], check=True)
 subprocess.run([OC, '-O', 'binary', '-j', '.text', os.path.join(tmp, 't.o'), os.path.join(tmp, 't.bin')], check=True)
-code = open(os.path.join(tmp, 't.bin'), 'rb').read(); kpos = code.index(b'\x12\x34\x56\x78'); assert LOAD + len(code) < DATA - 16 and RES + REC * len(vecs) <= 0x10000, 'too many vectors'
+code = bytearray(open(os.path.join(tmp, 't.bin'), 'rb').read())
+# resolve the 24-bit absolute relocations (JSR/JMP @aa:24 to a local label) ourselves: target = LOAD + symbol + addend, into the low 3 bytes of the field
+RE = AS.replace('-as', '-readelf')
+if os.path.exists(RE):
+    for l in subprocess.run([RE, '-rW', os.path.join(tmp, 't.o')], capture_output=True, text=True).stdout.splitlines():
+        f = l.split()
+        if len(f) >= 5 and f[2] == 'R_H8_DIR24R8':
+            off, v = int(f[0], 16), LOAD + int(f[3], 16) + (int(f[-1], 16) if f[-2] == '+' else 0)
+            code[off:off + 3] = v.to_bytes(3, 'big')
+code = bytes(code); open(os.path.join(tmp, 't.bin'), 'wb').write(code); kpos = code.index(b'\x12\x34\x56\x78'); assert LOAD + len(code) < DATA - 16 and RES + REC * len(vecs) <= 0x10000, 'too many vectors'
 # ours
 harn = os.path.join(tmp, 'h8s_diff'); subprocess.run(['cc', '-O1', '-o', harn, os.path.join(here, 'h8s_diff.c'), os.path.join(here, '..', 'engine', 'h8s.c')], check=True)
 ours = bytes.fromhex(subprocess.run([harn, os.path.join(tmp, 't.bin'), str(LOAD), str(RES), str(REC * len(vecs))], capture_output=True, text=True, check=True).stdout.strip())
