@@ -54,12 +54,12 @@ with sync_playwright() as p:
         m2 = pg.evaluate("()=>{ const e=document.querySelector('#radio #t480-m2'); return e?e.textContent:'' }")
         check('ALC meter in transmit (MTR ALC, A/D switch state 2)', m2.startswith('ALC') and int(pm[2:4] or 0) >= 3, '%s field = %s' % (m2, pm))
         # SWR (MTR state 73, measured): the firmware's own SWR from forward/reflected A/D; antenna stand-in {t:'swr'} (ours) at 3.0
-        pg.evaluate("()=>w.postMessage({t:'swr',v:3})"); pg.dispatch_event('#radio [data-k=MTR]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=MTR]', 'pointerup')
+        pg.select_option('#ant', '3'); pg.dispatch_event('#radio [data-k=MTR]', 'pointerdown'); pg.wait_for_timeout(150); pg.dispatch_event('#radio [data-k=MTR]', 'pointerup')
         try: pg.wait_for_function("()=>{ const e=document.querySelector('#radio #t480-m2'); return e&&e.textContent.startsWith('SWR') }", timeout=8000)
         except Exception: pass
         pg.wait_for_timeout(800); m3 = pg.evaluate("()=>{ const e=document.querySelector('#radio #t480-m2'); return e?e.textContent:'' }"); pm3 = pg.evaluate("()=>String.fromCharCode(...(F['=']||[]))")
-        check('SWR meter (MTR SWR, antenna stand-in 3.0)', m3.startswith('SWR') and int(pm3[2:4] or 0) >= 5, '%s field = %s' % (m3, pm3))
-        pg.evaluate("()=>w.postMessage({t:'swr',v:1})")
+        check('SWR meter (MTR SWR, page antenna select at 3.0)', m3.startswith('SWR') and int(pm3[2:4] or 0) >= 5, '%s field = %s' % (m3, pm3))
+        pg.select_option('#ant', '1')
         pg.dispatch_event('#ptt', 'pointerup'); pg.select_option('#mic', '0')
         try: pg.wait_for_function("()=>window.ST&&!ST.tx", timeout=8000)
         except Exception: pass

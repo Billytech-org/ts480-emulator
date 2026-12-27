@@ -29,6 +29,17 @@ MEM = ['mov.b @er1,r0l', 'mov.w @er1,r0', 'mov.l @er1,er0', 'mov.b r0l,@er1', 'm
 BR = [f'.word 0x4{c:x}02\n\tmov.b #0x55,r0l' for c in range(16)] + [f'.word 0x58{c:x}0,0x0002\n\tmov.b #0x55,r0l' for c in range(16)]
 BR += ['S .word 0x5502,0x4004\n\tmov.b #0x55,r0l\n\trts']   # BSR +2 (to the MOV), BRA +4 (past the RTS)
 MEM += [x for x in BR if x.startswith('S ')]
+# forms the firmware executes (TS_480 tools/coverage.py, V1.07) that were not here yet: logic ops with immediates, bit ops on an absolute address,
+# EXR moves, JSR/JMP through a register. The register forms take their target from BSR .+0 (the pushed return address) plus ADDS.
+B += ['and.b #IMM8,r0l', 'or.b #IMM8,r0l', 'xor.b #IMM8,r0l']
+W += ['and.w #IMM16,r0', 'or.w #IMM16,r0', 'xor.w #IMM16,r0']
+BIT += ['ldc r1l,exr\n\tstc exr,r0l\n\tand.b #0x87,r0l', 'ldc #IMM8,exr\n\tstc exr,r0l\n\tand.b #0x87,r0l']   # EXR bits 6-3 reserved: the sim reads 0, ours keeps them; no CPU manual here, so only T and I2-0 are compared
+MEM += ['bset #3,@0xbf00:32', 'bclr #5,@0xbf01:32', 'bnot #6,@0xbf02:32', 'bld #2,@0xbf03:32', 'bst #6,@0xbf00:32', 'btst #1,@0xbf01:32', 'bild #7,@0xbf02:32', 'bist #0,@0xbf03:32',
+        'S .word 0x5500,0x0100,0x6d72,0x0b92,0x0b92,0x0b92,0x0b92,0x5d20,0x4004\n\tmov.b #0x55,r0l\n\trts',            # JSR @ER2 to a subroutine, BRA over it
+        'S .word 0x5500,0x0100,0x6d72,0x0b92,0x0b92,0x0b92,0x0b92,0x5920,0xf8aa\n\tmov.b #0x55,r0l']                       # JMP @ER2 over a MOV
+MEM += ['mov.b r1l,@0x10:8\n\tbset #3,@0x10:8\n\tbnot #0,@0x10:8\n\tbld #7,@0x10:8\n\tmov.b @0x10:8,r0l', 'mov.b r1l,@0x11:8\n\tbclr #6,@0x11:8\n\tbtst #1,@0x11:8\n\tbst #2,@0x11:8\n\tmov.b @0x11:8,r0l',
+        'mov.w r1,@0xbf10:16\n\tmov.w @0xbf10:16,r0']     # @aa:8 (H'FFFFxx, the I/O page) and @aa:16 (sign-extended): the firmware's SYSCR/port forms
+# RTE (interrupt control mode 2, the firmware writes SYSCR = 0x25 at 0x126F2): not here; the GNU sim hangs on RTE with a mode-0 or a mode-2 frame of ours.
 OPS = B + W + L + SH + BIT + MEM + [x for x in BR if not x.startswith('S ')]
 if len(sys.argv) > 3 and sys.argv[3] == 'mem': OPS = MEM + [x for x in BR if not x.startswith('S ')]         # third argument 'mem': memory forms only
 if len(sys.argv) > 3 and sys.argv[3] == 'br': OPS = BR

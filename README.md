@@ -17,7 +17,7 @@ readings that agree, which the emulator supplies (our values). Transmit audio: t
 {t:'mic', pcm} into the DSP's mic input and sends {t:'txaudio', pcm} (12 kHz) while keyed; the firmware's
 DSP program applies its own mic gain and transmit filter. The power meter follows the transmit level
 (adjustment points ours); MTR shows ALC, COMP or SWR as text in transmit (ALC drive ours). SWR is the
-firmware's own sum from forward and reflected readings; the antenna is ours ({t:'swr', v:1.0..}, default 1.0). All 34 keys
+firmware's own sum from forward and reflected readings; the antenna is ours: the page's Antenna select (SWR 1.0 to 5) sends {t:'swr', v}, default 1.0; readings saturate near SWR 4.5. All 34 keys
 (MENU, PF included), the MULTI/CH and RIT/XIT knobs, the AF/SQL pots and the IF SHIFT ring are tied to
 their panel codes (provisional; the keys' short and long functions match the manual's PF function list).
 The squelch closes and opens on Kenwood's own decision (speaker mute ours). While the menu is open the face

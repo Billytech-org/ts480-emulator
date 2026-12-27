@@ -184,7 +184,8 @@ static u32 next_event(void){ u32 n=100000;
   if(IO(0xff98)&0x20)MINI(adct); return n; }
 static void sync(void){ u32 d=cpu.cyc-synced; if(d){ synced=cpu.cyc; hw_tick(d); look=1; due=due>d?due-d:0; } }
 void hw_poke(void){ due=0; look=1; }
-void machine_run(u64 end){ static u8 xr,cc; while(cpu.cyc<end){ if(dsp_on&&cpu.cyc-dsp_last>=256) dsp_catchup(); if(cpu.sleeping){ u64 t=synced+due; cpu.cyc= t>cpu.cyc?(t<end?t:end):cpu.cyc+1; } else h8s_step(); if(machine_stop)return;
+u8 *pcmap;   /* CLI 'pcmap on' / 'pcmap FILE': one byte per ROM halfword, 1 = an instruction started there (coverage) */
+void machine_run(u64 end){ static u8 xr,cc; while(cpu.cyc<end){ if(dsp_on&&cpu.cyc-dsp_last>=256) dsp_catchup(); if(cpu.sleeping){ u64 t=synced+due; cpu.cyc= t>cpu.cyc?(t<end?t:end):cpu.cyc+1; } else { if(pcmap&&cpu.pc<0x40000) pcmap[cpu.pc>>1]=1; h8s_step(); } if(machine_stop)return;
     if(cpu.cyc-synced>=due){ sync(); due=next_event(); } if(look||cpu.exr!=xr||cpu.ccr!=cc){ if(look||cpu.exr!=xr||((cpu.ccr^cc)&IF_)) { look=0; hw_irq(); } xr=cpu.exr; cc=cpu.ccr; } } }
 /* ---- interrupt controller ---- */
 static int best,bestp;
